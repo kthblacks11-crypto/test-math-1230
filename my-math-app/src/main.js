@@ -4288,7 +4288,8 @@ function renderQuestionCards() {
     listContainer.innerHTML = `
         <div style="background: #fff1f2; border-left: 4px solid #f43f5e; padding: 12px 16px; margin-bottom: 20px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
             <div style="display: flex; align-items: center; gap: 8px; color: #be123c; font-weight: bold; margin-bottom: 4px;">
-                <svg width="20" height="20" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"></path></svg>
+                <svg width="20" height="20" fill="currentColor" view
+                Box="0 0 20 20"><path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd"></path></svg>
                 [AI 판정 유의사항] 인간(교사)의 최종 검토가 필수입니다!
             </div>
             <div style="font-size: 0.85rem; color: #881337; line-height: 1.5; padding-left: 28px;">
@@ -7092,6 +7093,9 @@ async function saveTableQuestionNumbers() {
         }
     }
 }
+
+window.toggleTableNumEditMode = toggleTableNumEditMode;
+window.saveTableQuestionNumbers = saveTableQuestionNumbers;
 
 // ✨ (추가할 초기화 함수 - 위 함수 바로 아래에 넣어주세요)
 async function resetAiLevels() {
