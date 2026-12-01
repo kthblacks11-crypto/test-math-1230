@@ -5956,7 +5956,9 @@ window.addManualTableQuestion = function() {
             
             <div style="display:flex; gap:10px; margin-bottom:20px;">
                 <input type="text" id="mq-num" placeholder="문항 번호 (예: 14 또는 서1)" style="flex:1; padding:10px; border:1px solid #cbd5e1; border-radius:6px; font-weight:bold;">
-                <input type="number" step="0.1" id="mq-score" placeholder="배점 (예: 4.5)" style="flex:1; padding:10px; border:1px solid #cbd5e1; border-radius:6px;">
+                <input type="text" inputmode="decimal" id="mq-score" placeholder="배점 (예: 4.5)"
+                    oninput="this.value = this.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');"
+                    style="flex:1; padding:10px; border:1px solid #cbd5e1; border-radius:6px;">
             </div>
             
             <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; margin-bottom:20px;">
@@ -6103,23 +6105,32 @@ window.saveManualQuestionToDB = async function() {
     const level = document.getElementById('mq-level') ? document.getElementById('mq-level').value.trim() : "판정필요";
     const reason = document.getElementById('mq-reason') ? document.getElementById('mq-reason').value.trim() : "수동으로 추가/수정된 문항입니다.";
     const imgSrc = document.getElementById('mq-img') ? document.getElementById('mq-img').src : null;
-    
+
     if (!qNum) { alert("문항 번호를 반드시 입력해주세요!"); return; }
 
     const btn = document.querySelector('#manual-q-modal button[onclick="saveManualQuestionToDB()"]');
-    btn.innerText = "⏳ 저장 중..."; btn.disabled = true;
+    if (btn) { btn.innerText = "⏳ 저장 중..."; btn.disabled = true; }
 
     try {
         const docRef = db.collection('user_projects').doc(currentProjectId);
         const projectDoc = await docRef.get();
         if (!projectDoc.exists) throw new Error("프로젝트를 찾을 수 없습니다.");
-        
+
         const projectData = projectDoc.data();
         const ownerEmail = projectData.ownerEmail || "";
         const collaborators = projectData.collaborators || [];
         const userNickname = auth.currentUser ? (auth.currentUser.displayName || "선생님") : "알 수 없음";
 
-        // 1. 이미지는 용량이 크므로 기존처럼 개별 문서로 안전하게 분리 저장
+        // 먼저 중복 문항 번호 여부 확인
+        const currentAsm = (projectData.assessments || [])[currentEditingAssessmentIndex];
+        const currentScores = currentAsm?.parsedScores || [];
+        const isDuplicate = currentScores.some(q => String(q.num).trim() === qNum);
+
+        if (isDuplicate) {
+            alert("기존 문항이 있습니다. 기존 문항을 삭제처리 후 추가해주세요.");
+            return;
+        }
+
         let finalImageId = null;
         if (imgSrc && imgSrc.startsWith('data:image')) {
             let compressedBase64 = await new Promise(resolve => compressCaptureImage(imgSrc, resolve));
@@ -6136,11 +6147,9 @@ window.saveManualQuestionToDB = async function() {
             finalImageId = imgDocRef.id;
         }
 
-        // 2. 🌟 텍스트는 프로젝트 전용 '통합 문서 1개'에 업데이트 (쓰레기 데이터 미생성, 덮어쓰기)
-        let textPreview = ""; 
+        let textPreview = "";
         if (text) {
             const masterTextRef = db.collection('project_texts').doc(currentProjectId);
-            // 특정 문항(예: texts.asm0_q1)의 방에만 데이터를 업데이트 (merge: true로 다른 문항 보호)
             await masterTextRef.set({
                 projectId: currentProjectId,
                 ownerEmail: ownerEmail,
@@ -6148,56 +6157,65 @@ window.saveManualQuestionToDB = async function() {
                 userNickname: userNickname,
                 [`texts.asm${currentEditingAssessmentIndex}_q${qNum}`]: text,
                 updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            }, { merge: true }); 
-            
+            }, { merge: true });
+
             textPreview = text.length > 30 ? text.substring(0, 30) + "..." : text;
         }
 
-        // 3. 메인 문서 업데이트 (안전한 트랜잭션)
+        let duplicateInTx = false;
+
         await db.runTransaction(async (transaction) => {
             const doc = await transaction.get(docRef);
             let assessments = doc.data().assessments;
             let asm = assessments[currentEditingAssessmentIndex];
             let baseScores = asm.parsedScores || [];
-            
-            let existingIdx = baseScores.findIndex(q => String(q.num).trim() === qNum);
-            const isShort = qNum.includes('서') || qNum.startsWith('서');
 
-            const newQData = {
-                num: qNum, score: score, difficulty: "", level: level || "판정필요",
-                isShortAnswer: isShort, reason: reason || "수동으로 추가/수정된 문항입니다.", 
-                text: textPreview // 뷰어용 미리보기만 남김 (textId는 통합되었으므로 불필요)
-            };
-
-            if (finalImageId) newQData.imageId = finalImageId;
-
+            const existingIdx = baseScores.findIndex(q => String(q.num).trim() === qNum);
             if (existingIdx !== -1) {
-                let oldData = baseScores[existingIdx];
-                // 기존 이미지 유지 로직
-                if (!finalImageId && oldData.imageId) newQData.imageId = oldData.imageId;
-                // 기존 텍스트 유지 로직 (새로 입력한 text가 없을 때)
-                if (!text && oldData.text) newQData.text = oldData.text; 
-                
-                baseScores[existingIdx] = { ...oldData, ...newQData };
-            } else {
-                baseScores.push(newQData);
+                duplicateInTx = true;
+                return;
             }
 
-            // 정렬 로직 유지
+            const isShort = qNum.includes('서') || qNum.startsWith('서');
+            const newQData = {
+                num: qNum,
+                score: score,
+                difficulty: "",
+                level: level || "판정필요",
+                isShortAnswer: isShort,
+                reason: reason || "수동으로 추가/수정된 문항입니다.",
+                text: textPreview
+            };
+            if (finalImageId) newQData.imageId = finalImageId;
+
+            baseScores.push(newQData);
+
             baseScores.sort((a, b) => {
-                const aIsShort = String(a.num).startsWith('서'); const bIsShort = String(b.num).startsWith('서');
-                if (aIsShort && !bIsShort) return 1; if (!aIsShort && bIsShort) return -1;
-                return (parseInt(String(a.num).replace(/[^0-9]/g, '')) || 0) - (parseInt(String(b.num).replace(/[^0-9]/g, '')) || 0);
+                const aIsShort = String(a.num).startsWith('서');
+                const bIsShort = String(b.num).startsWith('서');
+                if (aIsShort && !bIsShort) return 1;
+                if (!aIsShort && bIsShort) return -1;
+                return (parseInt(String(a.num).replace(/[^0-9]/g, ''), 10) || 0) - (parseInt(String(b.num).replace(/[^0-9]/g, ''), 10) || 0);
             });
-            
+
             asm.parsedScores = baseScores;
             transaction.update(docRef, { assessments: assessments });
         });
 
+        if (duplicateInTx) {
+            alert("기존 문항이 있습니다. 기존 문항을 삭제처리 후 추가해주세요.");
+            return;
+        }
+
         document.getElementById('manual-q-modal').style.display = 'none';
-        alert(`✅ ${qNum}번 문항이 완벽하게 반영되었습니다!`);
-    } catch(e) { alert("저장 실패: " + e.message); } 
-    finally { btn.innerText = "💾 채점표에 저장하기"; btn.disabled = false; }
+    } catch (e) {
+        alert("저장 실패: " + e.message);
+    } finally {
+        if (btn) {
+            btn.innerText = "💾 채점표에 저장하기";
+            btn.disabled = false;
+        }
+    }
 };
 
 // ✨ [신규 추가] 저장된 데이터를 기반으로 표를 다시 그려주는 함수
@@ -7031,8 +7049,28 @@ async function saveTableQuestionNumbers() {
         btn.innerText = '저장 중...';
     }
 
+    const sortByNumericOrder = (a, b) => {
+        const aStr = String(a.question.num ?? '').trim();
+        const bStr = String(b.question.num ?? '').trim();
+        const aIsShort = aStr.startsWith('서') || aStr.includes('서');
+        const bIsShort = bStr.startsWith('서') || bStr.includes('서');
+
+        if (!aIsShort && bIsShort) return -1;
+        if (aIsShort && !bIsShort) return 1;
+
+        const aNum = parseInt(aStr.replace(/[^0-9]/g, ''), 10);
+        const bNum = parseInt(bStr.replace(/[^0-9]/g, ''), 10);
+
+        if (!isNaN(aNum) && !isNaN(bNum) && aNum !== bNum) {
+            return aNum - bNum;
+        }
+        return aStr.localeCompare(bStr, 'ko');
+    };
+
     try {
         const docRef = db.collection('user_projects').doc(currentProjectId);
+        let hasDuplicateNum = false;
+
         await db.runTransaction(async (transaction) => {
             const doc = await transaction.get(docRef);
             if (!doc.exists) throw new Error("프로젝트 문서를 찾을 수 없습니다.");
@@ -7065,8 +7103,18 @@ async function saveTableQuestionNumbers() {
                 };
             });
 
-            // 1 -> 2 -> ... -> 8 -> 서1 오름차순 정렬 (난이도, 점수, AI 판정 등 문항 객체가 함께 이동)
-            combinedItems.sort((a, b) => compareTableQuestionNum(a.question.num, b.question.num));
+            // 중복 문항 번호 검사
+            const seenNums = new Set();
+            for (const item of combinedItems) {
+                const key = String(item.question.num ?? '').trim();
+                if (seenNums.has(key)) {
+                    hasDuplicateNum = true;
+                    return;
+                }
+                seenNums.add(key);
+            }
+
+            combinedItems.sort(sortByNumericOrder);
 
             const sortedScores = combinedItems.map(item => item.question);
             const rebuiltTeacherInputs = { ...oldTeacherInputs };
@@ -7082,8 +7130,26 @@ async function saveTableQuestionNumbers() {
             transaction.update(docRef, { assessments: assessments });
         });
 
+        if (hasDuplicateNum) {
+            alert("기존 문항이 있습니다. 기존 문항을 삭제처리 후 추가해주세요.");
+            return;
+        }
+
         isEditingTableNum = false;
-        alert("✅ 문항 번호가 수정되고 순서대로 정렬되었습니다.");
+
+        // 아무 수정 없이 저장했더라도 활성화된 입력창을 즉시 일반 번호 표시로 되돌림
+        document.querySelectorAll('.table-q-num-input').forEach(inp => {
+            const td = inp.closest('td');
+            const val = inp.value.trim();
+            if (td) td.textContent = val;
+        });
+
+        const toggleBtn = document.getElementById('btn-toggle-table-num');
+        if (toggleBtn) {
+            toggleBtn.innerText = '번호수정';
+            toggleBtn.style.background = '#e2e8f0';
+            toggleBtn.style.color = '#1e293b';
+        }
     } catch (e) {
         alert("문항 번호 저장 실패: " + e.message);
     } finally {
