@@ -6748,7 +6748,13 @@ function renderCollaborativeTable(projectData, asm) {
     let html = `<table class="score-table">
                 <thead style="position: sticky; top: 0; background: #f1f5f9; z-index: 1;">
                 <tr>
-                    <th>문항</th>
+                    <th style="text-align:center;">
+                        문항<br>
+                        <button id="btn-toggle-table-num" type="button" onclick="toggleTableNumEditMode()"
+                                style="margin-top:4px; background:${typeof isEditingTableNum !== 'undefined' && isEditingTableNum ? '#2563eb' : '#e2e8f0'}; color:${typeof isEditingTableNum !== 'undefined' && isEditingTableNum ? 'white' : '#1e293b'}; border:1px solid #cbd5e1; padding:2px 8px; border-radius:4px; font-size:0.75rem; font-weight:bold; cursor:pointer;">
+                            ${typeof isEditingTableNum !== 'undefined' && isEditingTableNum ? '문항저장' : '번호수정'}
+                        </button>
+                    </th>
                     <th style="min-width: 120px;">
                         난이도<br>
                         <div style="font-size:0.75rem; font-weight:normal; margin-top:4px; display:flex; gap:4px; justify-content:center;">
@@ -6842,8 +6848,12 @@ function renderCollaborativeTable(projectData, asm) {
             `;
         }
 
+        const numCellHtml = (typeof isEditingTableNum !== 'undefined' && isEditingTableNum)
+                    ? `<input type="text" class="table-q-num-input" data-idx="${qIdx}" value="${q.num}" style="width: 58px; padding: 3px; border: 2px solid #2563eb; border-radius: 4px; text-align: center; font-weight: bold; background: #eff6ff;">`
+                    : `${q.num}${statusIcon}`;
+
         html += `<tr style="${trStyle}">
-            <td style="font-size: 0.9rem; font-weight:bold; text-align:center;">${q.num}${statusIcon}</td>
+            <td style="font-size: 0.9rem; font-weight:bold; text-align:center;">${numCellHtml}</td>
             <td style="width: 120px; vertical-align: middle;">
                 <div style="display: flex; align-items: center; justify-content: center; gap: 6px;">
                     <input type="checkbox" class="diff-batch-cb" data-idx="${qIdx}" style="transform: scale(1.3); margin: 0;">
@@ -6954,6 +6964,133 @@ function renderCollaborativeTable(projectData, asm) {
     }
     if (typeof parsedScores !== 'undefined') parsedScores = baseQuestions;
     if (typeof initDiffShiftClick === 'function') setTimeout(initDiffShiftClick, 100); 
+}
+
+let isEditingTableNum = false;
+
+function compareTableQuestionNum(aNum, bNum) {
+    const aStr = String(aNum ?? '').trim();
+    const bStr = String(bNum ?? '').trim();
+    const aIsShort = aStr.startsWith('서') || aStr.includes('서');
+    const bIsShort = bStr.startsWith('서') || bStr.includes('서');
+
+    // 객관식(숫자) 먼저, 서답형('서...')은 뒤로
+    if (!aIsShort && bIsShort) return -1;
+    if (aIsShort && !bIsShort) return 1;
+
+    const aDigits = parseInt(aStr.replace(/[^0-9]/g, ''), 10);
+    const bDigits = parseInt(bStr.replace(/[^0-9]/g, ''), 10);
+
+    if (!isNaN(aDigits) && !isNaN(bDigits) && aDigits !== bDigits) {
+        return aDigits - bDigits; // 1 -> 2 -> ... -> 8 오름차순
+    }
+    return aStr.localeCompare(bStr, 'ko');
+}
+
+function toggleTableNumEditMode() {
+    if (!isEditingTableNum) {
+        isEditingTableNum = true;
+        const btn = document.getElementById('btn-toggle-table-num');
+        if (btn) {
+            btn.innerText = '문항저장';
+            btn.style.background = '#2563eb';
+            btn.style.color = 'white';
+        }
+        // 화면에 떠 있는 표의 각 문항 셀을 즉시 입력창으로 전환
+        const rows = document.querySelectorAll('#score-table-container tbody tr');
+        rows.forEach((tr, qIdx) => {
+            const firstTd = tr.querySelector('td');
+            const scoreInp = tr.querySelector('.score-input');
+            const currentNum = scoreInp ? scoreInp.getAttribute('data-num') : firstTd.innerText.replace(/[✅⚠️🚨]/g, '').trim();
+            if (firstTd) {
+                firstTd.innerHTML = `<input type="text" class="table-q-num-input" data-idx="${qIdx}" value="${currentNum}" style="width: 58px; padding: 3px; border: 2px solid #2563eb; border-radius: 4px; text-align: center; font-weight: bold; background: #eff6ff;">`;
+            }
+        });
+    } else {
+        saveTableQuestionNumbers();
+    }
+}
+
+async function saveTableQuestionNumbers() {
+    if (!currentProjectId || currentEditingAssessmentIndex < 0) {
+        alert("선택된 평가가 없습니다.");
+        return;
+    }
+
+    const inputs = document.querySelectorAll('.table-q-num-input');
+    const newNumMap = {};
+    inputs.forEach(inp => {
+        const idx = parseInt(inp.getAttribute('data-idx'), 10);
+        newNumMap[idx] = inp.value.trim();
+    });
+
+    const btn = document.getElementById('btn-toggle-table-num');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerText = '저장 중...';
+    }
+
+    try {
+        const docRef = db.collection('user_projects').doc(currentProjectId);
+        await db.runTransaction(async (transaction) => {
+            const doc = await transaction.get(docRef);
+            if (!doc.exists) throw new Error("프로젝트 문서를 찾을 수 없습니다.");
+
+            const data = doc.data();
+            const assessments = [...(data.assessments || [])];
+            const asm = { ...assessments[currentEditingAssessmentIndex] };
+            const oldScores = asm.parsedScores || [];
+            const oldTeacherInputs = asm.teacherInputs || {};
+
+            const combinedItems = oldScores.map((q, qIdx) => {
+                const updatedNum = (newNumMap[qIdx] !== undefined && newNumMap[qIdx] !== '')
+                    ? newNumMap[qIdx]
+                    : String(q.num ?? '').trim();
+                const isShort = updatedNum.includes('서') || updatedNum.startsWith('서');
+
+                const perTeacherEntry = {};
+                Object.keys(oldTeacherInputs).forEach(email => {
+                    const arr = oldTeacherInputs[email] || [];
+                    perTeacherEntry[email] = arr[qIdx] !== undefined ? arr[qIdx] : { level: '' };
+                });
+
+                return {
+                    question: {
+                        ...q,
+                        num: updatedNum,
+                        isShortAnswer: isShort
+                    },
+                    teacherInputsByEmail: perTeacherEntry
+                };
+            });
+
+            // 1 -> 2 -> ... -> 8 -> 서1 오름차순 정렬 (난이도, 점수, AI 판정 등 문항 객체가 함께 이동)
+            combinedItems.sort((a, b) => compareTableQuestionNum(a.question.num, b.question.num));
+
+            const sortedScores = combinedItems.map(item => item.question);
+            const rebuiltTeacherInputs = { ...oldTeacherInputs };
+
+            Object.keys(rebuiltTeacherInputs).forEach(email => {
+                rebuiltTeacherInputs[email] = combinedItems.map(item => item.teacherInputsByEmail[email] || { level: '' });
+            });
+
+            asm.parsedScores = sortedScores;
+            asm.teacherInputs = rebuiltTeacherInputs;
+            assessments[currentEditingAssessmentIndex] = asm;
+
+            transaction.update(docRef, { assessments: assessments });
+        });
+
+        isEditingTableNum = false;
+        alert("✅ 문항 번호가 수정되고 순서대로 정렬되었습니다.");
+    } catch (e) {
+        alert("문항 번호 저장 실패: " + e.message);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerText = isEditingTableNum ? '문항저장' : '번호수정';
+        }
+    }
 }
 
 // ✨ (추가할 초기화 함수 - 위 함수 바로 아래에 넣어주세요)
