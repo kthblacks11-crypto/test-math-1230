@@ -6426,7 +6426,7 @@ async function sendAiResultsToTable(isFromSaveBank = false) {
             transaction.update(docRef, { assessments: assessments });
         });
         
-        alert("✅ 표 반영 성공! (문항 데이터 경량화 분리 완료)");
+        alert("✅ 표 반영 성공!");
 
         extractedQuestionsArray = []; 
         renderQuestionCards(); 
