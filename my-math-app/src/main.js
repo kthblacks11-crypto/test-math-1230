@@ -7024,9 +7024,16 @@ async function saveTableQuestionNumbers() {
         btn.innerText = '저장 중...';
     }
 
+    // 숫자 오름차순 비교 함수 (1 -> 2 -> 4 -> 6 -> 14 -> 16 -> 17 -> 서1 -> 빈칸)
     const sortByNumericOrder = (a, b) => {
         const aStr = String(a.question.num ?? '').trim();
         const bStr = String(b.question.num ?? '').trim();
+
+        // 빈 번호는 맨 아래로 보냄
+        if (aStr === '' && bStr !== '') return 1;
+        if (aStr !== '' && bStr === '') return -1;
+        if (aStr === '' && bStr === '') return 0;
+
         const aIsShort = aStr.startsWith('서') || aStr.includes('서');
         const bIsShort = bStr.startsWith('서') || bStr.includes('서');
 
@@ -7045,6 +7052,8 @@ async function saveTableQuestionNumbers() {
     try {
         const docRef = db.collection('user_projects').doc(currentProjectId);
         let hasDuplicateNum = false;
+        let updatedProjectData = null;
+        let updatedAsm = null;
 
         await db.runTransaction(async (transaction) => {
             const doc = await transaction.get(docRef);
@@ -7057,7 +7066,8 @@ async function saveTableQuestionNumbers() {
             const oldTeacherInputs = asm.teacherInputs || {};
 
             const combinedItems = oldScores.map((q, qIdx) => {
-                const updatedNum = (newNumMap[qIdx] !== undefined && newNumMap[qIdx] !== '')
+                // 사용자가 입력창을 비웠으면 빈칸('')도 그대로 반영
+                const updatedNum = (newNumMap[qIdx] !== undefined)
                     ? newNumMap[qIdx]
                     : String(q.num ?? '').trim();
                 const isShort = updatedNum.includes('서') || updatedNum.startsWith('서');
@@ -7078,10 +7088,11 @@ async function saveTableQuestionNumbers() {
                 };
             });
 
-            // 중복 문항 번호 검사
+            // 중복 문항 번호 검사 (빈칸 제외)
             const seenNums = new Set();
             for (const item of combinedItems) {
                 const key = String(item.question.num ?? '').trim();
+                if (key === '') continue;
                 if (seenNums.has(key)) {
                     hasDuplicateNum = true;
                     return;
@@ -7089,6 +7100,7 @@ async function saveTableQuestionNumbers() {
                 seenNums.add(key);
             }
 
+            // 숫자 오름차순 정렬
             combinedItems.sort(sortByNumericOrder);
 
             const sortedScores = combinedItems.map(item => item.question);
@@ -7102,6 +7114,9 @@ async function saveTableQuestionNumbers() {
             asm.teacherInputs = rebuiltTeacherInputs;
             assessments[currentEditingAssessmentIndex] = asm;
 
+            updatedProjectData = { ...data, assessments: assessments };
+            updatedAsm = asm;
+
             transaction.update(docRef, { assessments: assessments });
         });
 
@@ -7112,25 +7127,23 @@ async function saveTableQuestionNumbers() {
 
         isEditingTableNum = false;
 
-        // 아무 수정 없이 저장했더라도 활성화된 입력창을 즉시 일반 번호 표시로 되돌림
-        document.querySelectorAll('.table-q-num-input').forEach(inp => {
-            const td = inp.closest('td');
-            const val = inp.value.trim();
-            if (td) td.textContent = val;
-        });
-
-        const toggleBtn = document.getElementById('btn-toggle-table-num');
-        if (toggleBtn) {
-            toggleBtn.innerText = '번호수정';
-            toggleBtn.style.background = '#e2e8f0';
-            toggleBtn.style.color = '#1e293b';
+        // 전역 캐시 갱신 후 즉시 표 다시 그리기 (4 -> 6 -> 14 -> 16 -> 17 순서로 즉시 반영)
+        if (updatedProjectData && updatedAsm) {
+            if (typeof cachedProjectData !== 'undefined') cachedProjectData = updatedProjectData;
+            if (typeof cachedAsmData !== 'undefined') cachedAsmData = updatedAsm;
+            if (typeof renderCollaborativeTable === 'function') {
+                renderCollaborativeTable(updatedProjectData, updatedAsm);
+            }
         }
     } catch (e) {
         alert("문항 번호 저장 실패: " + e.message);
     } finally {
-        if (btn) {
-            btn.disabled = false;
-            btn.innerText = isEditingTableNum ? '문항저장' : '번호수정';
+        const currentBtn = document.getElementById('btn-toggle-table-num');
+        if (currentBtn) {
+            currentBtn.disabled = false;
+            currentBtn.innerText = isEditingTableNum ? '문항저장' : '번호수정';
+            currentBtn.style.background = isEditingTableNum ? '#2563eb' : '#e2e8f0';
+            currentBtn.style.color = isEditingTableNum ? 'white' : '#1e293b';
         }
     }
 }
