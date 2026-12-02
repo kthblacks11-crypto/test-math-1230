@@ -67,7 +67,7 @@ const auth = firebase.auth();
 const provider = new firebase.auth.GoogleAuthProvider();
 const storage = firebase.storage();
 
-const CURRENT_VERSION = "1.2.13"; 
+const CURRENT_VERSION = "1.2.14"; 
 // 2026년 9월 14일 최종수정처리됨
 // 읽기 횟수를 절약하는 버전 체크 방식 (onSnapshot 대신 get 사용)
 function startAppVersionCheck() {
@@ -5461,63 +5461,24 @@ async function deleteAssessment(index) {
     } catch(e) { alert("삭제 실패: " + e.message); }
 }
 
-// 🟢 [방법 1 완벽 구현] 추출 화면에서 삭제 시: 뒤에 있는 문항들의 번호가 자연스럽게 앞당겨짐
 function deleteQuestion(idx) {
-    if (!confirm("이 문항을 삭제하시겠습니까?\n(삭제 시 아래에 있는 문항들의 번호가 하나씩 앞당겨집니다.)")) return;
-    
-    // 1. 지워질 문항이 객관식인지 서답형인지 기억해둡니다.
-    const deletedItem = extractedQuestionsArray[idx];
-    const wasShort = String(deletedItem.num).includes('서') || String(deletedItem.num).startsWith('서');
-    
-    // 2. 문항 삭제!
+    if (!confirm("이 문항을 삭제하시겠습니까?\n(다른 문항들의 기존 번호는 변경되지 않고 그대로 유지됩니다.)")) return;
     extractedQuestionsArray.splice(idx, 1);
-    
-    // 3. 💡 스마트 당기기 로직: 지워진 위치 '이후'의 문항들만 번호를 1씩 뺍니다.
-    for (let i = idx; i < extractedQuestionsArray.length; i++) {
-        let q = extractedQuestionsArray[i];
-        let isShort = String(q.num).includes('서') || String(q.num).startsWith('서');
-        
-        // 지워진 문항과 같은 유형(객관식은 객관식끼리, 서답형은 서답형끼리)일 때만 당김
-        if (wasShort === isShort) {
-            let numPart = parseInt(String(q.num).replace(/[^0-9]/g, ''));
-            if (!isNaN(numPart) && numPart > 1) {
-                // 15번이었으면 14번으로, 서6이었으면 서5로 변신
-                q.num = isShort ? "서" + (numPart - 1) : String(numPart - 1);
-            }
-        }
-    }
-    
     renderQuestionCards();
 }
 
-// 🟢 [완벽 수정] 위 문항과 합치기 기능 (합칠 때도 번호가 당겨집니다!)
 function mergeWithPrevious(idx) {
     if (idx <= 0) return;
-    if(!confirm("이 문항의 텍스트를 위 문항과 합치시겠습니까?\n(합친 후 아래 문항들의 번호가 앞당겨집니다.)")) return;
-    
+    if (!confirm("이 문항의 텍스트를 위 문항과 합치시겠습니까?\n(다른 문항들의 기존 번호는 변경되지 않고 그대로 유지됩니다.)")) return;
+
     // 1. 텍스트 병합 및 이미지 이관
     extractedQuestionsArray[idx - 1].text += "\n" + extractedQuestionsArray[idx].text;
     if (!extractedQuestionsArray[idx - 1].image && extractedQuestionsArray[idx].image) {
         extractedQuestionsArray[idx - 1].image = extractedQuestionsArray[idx].image;
     }
-    
-    // 2. 현재 문항의 유형을 기억하고 삭제
-    const wasShort = String(extractedQuestionsArray[idx].num).includes('서') || String(extractedQuestionsArray[idx].num).startsWith('서');
+
+    // 2. 현재 문항만 제거하고 나머지 문항 번호는 그대로 유지
     extractedQuestionsArray.splice(idx, 1);
-    
-    // 3. 스마트 당기기 로직 (합쳐져서 한 칸 줄었으므로 아래 번호들을 당겨줍니다)
-    for (let i = idx; i < extractedQuestionsArray.length; i++) {
-        let q = extractedQuestionsArray[i];
-        let isShort = String(q.num).includes('서') || String(q.num).startsWith('서');
-        
-        if (wasShort === isShort) {
-            let numPart = parseInt(String(q.num).replace(/[^0-9]/g, ''));
-            if (!isNaN(numPart) && numPart > 1) {
-                q.num = isShort ? "서" + (numPart - 1) : String(numPart - 1);
-            }
-        }
-    }
-    
     renderQuestionCards();
 }
 
@@ -5956,9 +5917,7 @@ window.addManualTableQuestion = function() {
             
             <div style="display:flex; gap:10px; margin-bottom:20px;">
                 <input type="text" id="mq-num" placeholder="문항 번호 (예: 14 또는 서1)" style="flex:1; padding:10px; border:1px solid #cbd5e1; border-radius:6px; font-weight:bold;">
-                <input type="text" inputmode="decimal" id="mq-score" placeholder="배점 (예: 4.5)"
-                    oninput="this.value = this.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');"
-                    style="flex:1; padding:10px; border:1px solid #cbd5e1; border-radius:6px;">
+                <input type="number" step="any" min="0" id="mq-score" placeholder="배점 (예: 4.5)" style="flex:1; padding:10px; border:1px solid #cbd5e1; border-radius:6px;">
             </div>
             
             <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; margin-bottom:20px;">
@@ -6303,20 +6262,35 @@ window.addEventListener('popstate', function(event) {
 });
 
 async function sendAiResultsToTable(isFromSaveBank = false) {
-    if (!isFromSaveBank) {
-        if (!confirm("추출한 문항을 표에 반영하시겠습니까?\n(취소를 누르면 이전 화면으로 멈춰있습니다.)")) return;
-    }
-
     if (extractedQuestionsArray.length === 0) { alert("분석된 문항이 없습니다."); return; }
 
-    // 1. 화면의 입력값(번호, 텍스트)을 배열에 최신화
+    // 1. 화면의 입력값(번호, 텍스트, 배점)을 배열에 최신화
     extractedQuestionsArray.forEach((q, idx) => {
         const numInput = document.querySelector(`input[oninput*="extractedQuestionsArray[${idx}].num"]`);
-        if (numInput) q.num = numInput.value;
+        if (numInput) q.num = numInput.value.trim();
 
         const textInput = document.querySelectorAll('.q-edit-area')[idx];
         if (textInput) q.text = textInput.value;
     });
+
+    // 1-1. 중복 번호만 검사 (빈 번호는 핀셋 읽기 등으로 추후 채울 수 있도록 허용)
+    const countMap = {};
+    extractedQuestionsArray.forEach(q => {
+        const key = String(q.num ?? '').trim();
+        if (key !== '') {
+            countMap[key] = (countMap[key] || 0) + 1;
+        }
+    });
+
+    const duplicateNums = Object.keys(countMap).filter(num => countMap[num] > 1);
+    if (duplicateNums.length > 0) {
+        const formattedList = duplicateNums.map(n => `${n}번`).join(', '); alert(`${formattedList}이 중복입니다. 번호 수정 후 처리하세요.`);
+        return;
+    }
+
+    if (!isFromSaveBank) {
+        if (!confirm("추출한 문항을 표에 반영하시겠습니까?\n(취소를 누르면 이전 화면으로 멈춰있습니다.)")) return;
+    }
 
     const btn = document.querySelector('button[onclick="sendAiResultsToTable()"]');
     const originalBtnText = btn ? btn.innerText : "🗑️ 저장하지 않고 표에만 반영";
@@ -6364,13 +6338,14 @@ async function sendAiResultsToTable(isFromSaveBank = false) {
     }
 
     // 💡 3. [텍스트 분리 로직] 텍스트를 project_texts 통합 문서에 일괄 병합 저장
-    const textsToUpdate = {};
-    processedQuestions.forEach((q) => {
-        if (q.text) {
-            // "texts.asm0_q1" 같은 형식으로 맵핑하여 누적 저장
-            textsToUpdate[`texts.asm${currentEditingAssessmentIndex}_q${q.num}`] = q.text;
-        }
-    });
+        const textsToUpdate = {};
+        processedQuestions.forEach((q) => {
+            const cleanNum = String(q.num ?? '').trim();
+            if (q.text && cleanNum !== '') {
+                // "texts.asm0_q1" 같은 형식으로 맵핑하여 누적 저장
+                textsToUpdate[`texts.asm${currentEditingAssessmentIndex}_q${cleanNum}`] = q.text;
+            }
+        });
 
     if (Object.keys(textsToUpdate).length > 0) {
         try {
