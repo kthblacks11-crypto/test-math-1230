@@ -3793,9 +3793,12 @@ async function handleExcelUpload(event) {
                             // 현재 올리는 엑셀 문항과 똑같은 번호의 기존 DB 문항 찾기
                             let existQ = existingScores.find(q => String(q.num) === qNum) || {};
 
-                            // 1. 난이도: 엑셀이 절대적 기준! (선생님이 엑셀에서 적은 대로, 지웠으면 지운 대로)
+                            // 1. 난이도: '어려움', '보통', '쉬움' 허용 (구 엑셀 '상','중','하' 호환 포함 시 아래처럼 처리)
                             let diff = (row[1] || '').toString().trim();
-                            if(diff === '선택안함' || !['상','중','하'].includes(diff)) diff = ''; 
+                            if (diff === '상') diff = '어려움';
+                            else if (diff === '중') diff = '보통';
+                            else if (diff === '하') diff = '쉬움';
+                            if (diff === '선택안함' || !['어려움', '보통', '쉬움'].includes(diff)) diff = '';
 
                             // 2. 배점: 엑셀이 절대적 기준! (선생님이 적은 숫자 그대로)
                             let score = parseFloat(row[2]);
