@@ -972,6 +972,21 @@ async function executeAnalysis() {
             }
         }
         const referenceDBText = await fetchReferenceQuestions(currentSubject);
+        // 💡 [핀셋 추가] 백엔드 exam_analysis에 전달할 성취기준 목록(standardsInfo) 생성
+        let standardsInfo = "";
+        if (typeof subjectData !== "undefined" && subjectData) {
+            if (currentSubject && subjectData[currentSubject] && Array.isArray(subjectData[currentSubject].standards) && subjectData[currentSubject].standards.length > 0) {
+                standardsInfo += `\n--- ${subjectData[currentSubject].title || currentSubject} ---\n`;
+                standardsInfo += subjectData[currentSubject].standards.map(s => `${s.code} ${s.desc}`).join('\n');
+            } else {
+                for (const key in subjectData) {
+                    if (subjectData[key] && Array.isArray(subjectData[key].standards) && subjectData[key].standards.length > 0) {
+                        standardsInfo += `\n--- ${subjectData[key].title || key} ---\n`;
+                        standardsInfo += subjectData[key].standards.map(s => `${s.code} ${s.desc}`).join('\n');
+                    }
+                }
+            }
+        }
 
         let isSingleMode = (analysisMainMode === 'single');
         const userApiKey = localStorage.getItem('gemini_api_key');
@@ -6285,9 +6300,9 @@ async function sendAiResultsToTable(isFromSaveBank = false) {
         const textInput = document.querySelectorAll('.q-edit-area')[idx];
         if (textInput) q.text = textInput.value;
 
-        // 💡 판정 이유에 [A+ 가 명시되어 있는데 level이 누락/오류인 경우 A+로 정확히 보정
-        if (q.reason && (q.reason.includes('[A+') || q.reason.includes('A+ 킬러'))) {
-            if (!q.level || q.level === 'C' || q.level === '판정필요') {
+        // 💡 판정 이유에 A+ 킬러 또는 [A+ 가 명시되어 있는데 level이 A/C/누락인 경우 A+로 보정
+        if (q.reason && (q.reason.includes('[A+') || /A\+\s*킬러/.test(q.reason))) {
+            if (!q.level || q.level === 'C' || q.level === 'A' || q.level === '판정필요') {
                 q.level = 'A+';
             }
         }
@@ -9742,6 +9757,7 @@ async function startExamAiAnalysis(base64Data) {
                 mimeType: mimeType,
                 base64Clean: base64Clean,
                 referenceDBText: referenceDBText,
+                standardsInfo: standardsInfo,
                 subject: currentSubject,
                 isExtractAll: isExtractAll,
                 isTweezerMode: isTweezerMode, 
@@ -9800,10 +9816,10 @@ async function startExamAiAnalysis(base64Data) {
             let level = levelMatch ? levelMatch[1].trim() : "C";
             let reason = reasonMatch ? reasonMatch[1].trim() : "AI 판정 이유가 분석되지 않았습니다.";
 
-            // 💡 [핀셋 보정] [수준] 태그가 없거나 'C'로 떨어진 경우, 본문/이유의 [A+ 표기 또는 A+ 킬러 문구를 기준으로 'A+' 복구
+            // 💡 [핀셋 보정] level이 "C" 또는 "A"로 잡혔더라도, 문항 블록/이유에 A+ 킬러 또는 [A+가 명시되면 "A+"로 보정
             const combinedForLevelCheck = `${block} ${reason}`;
             if (
-                level === "C" &&
+                (level === "C" || level === "A") &&
                 (combinedForLevelCheck.includes("[A+") ||
                  /A\+\s*킬러/.test(combinedForLevelCheck) ||
                  /\[수준\]\s*A\+/.test(combinedForLevelCheck))
