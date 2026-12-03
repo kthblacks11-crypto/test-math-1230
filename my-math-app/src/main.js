@@ -8512,13 +8512,15 @@ function updateManualTableStatus(asm, projectData) {
     }
 }
 
-// 3. 우측 팀원 영역 렌더링 (영역명은 공통 연동, 점수는 [비교하기] 전까지 블라인드)
+// 3. 우측 팀원 영역 렌더링 (하위요소 유무와 관계없이 비교하기 지원)
 function renderPartnerManualData(asm, projectData) {
     const container = document.getElementById('partner-manual-fields-container');
     if (!container) return;
 
     let allMembers = projectData.collaborators || [];
-    if (projectData.ownerEmail && !allMembers.includes(projectData.ownerEmail)) allMembers.unshift(projectData.ownerEmail);
+    if (projectData.ownerEmail && !allMembers.includes(projectData.ownerEmail)) {
+        allMembers.unshift(projectData.ownerEmail);
+    }
     const myEmail = auth.currentUser.email;
     const partnerEmails = allMembers.filter(email => email !== myEmail);
 
@@ -8527,14 +8529,13 @@ function renderPartnerManualData(asm, projectData) {
         return;
     }
 
+    const commonStructure = asm.subFactors || [];
     let html = '';
+
     partnerEmails.forEach(email => {
         const name = email.split('@')[0];
         const scores = asm.teacherManualScores ? asm.teacherManualScores[email] : null;
         const partnerSubScores = asm.teacherManualSubFactorScores ? asm.teacherManualSubFactorScores[email] : null;
-        
-        // 공통 영역명 및 만점 구조 가져오기 (연동된 구조)
-        const commonStructure = asm.subFactors || [];
 
         html += `<div style="background: #f8fafc; border: 1px solid #cbd5e1; padding: 12px; border-radius: 8px; margin-bottom: 15px;">
             <div style="font-weight: bold; color: #1e3a8a; border-bottom: 1px dashed #cbd5e1; padding-bottom: 5px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
@@ -8542,43 +8543,40 @@ function renderPartnerManualData(asm, projectData) {
                 <span style="font-size: 0.75rem; font-weight: normal; color: ${scores ? '#166534' : '#64748b'}">${scores ? '✅ 입력완료' : '⏳ 대기 중'}</span>
             </div>`;
 
-        if (commonStructure.length === 0) {
-            html += `<p style="color: #94a3b8; font-style: italic; font-size:0.9rem;">⏳ 입력된 하위요소 구조가 없습니다.</p></div>`;
-            return;
+        // 💡 1. 하위요소가 있는 경우에만 하위요소 구조/세부점수 섹션 출력 (없을 때는 return 하지 않고 최종점수 비교로 진행)
+        if (commonStructure.length > 0) {
+            html += `<div style="margin-bottom: 8px; font-size: 0.85rem;">
+                <div style="font-weight: bold; color: #334155; margin-bottom: 4px;">📐 하위요소 구조 (공통 영역명):</div>`;
+
+            commonStructure.forEach((sf, idx) => {
+                let pScoreText = "미입력";
+                if (partnerSubScores && partnerSubScores[idx]) {
+                    const ps = partnerSubScores[idx];
+                    pScoreText = `A:${ps.a ?? '-'} | B:${ps.b ?? '-'} | C:${ps.c ?? '-'} | D:${ps.d ?? '-'} | E:${ps.e ?? '-'}`;
+                }
+
+                html += `<div style="background: #ffffff; border: 1px solid #e2e8f0; padding: 6px 8px; border-radius: 4px; margin-bottom: 4px;">
+                    <div style="display: flex; justify-content: space-between; font-weight: bold; color: #1e293b;">
+                        <span>${sf.name || '영역명 없음'}</span>
+                        <span>배점(만점): ${sf.max ?? 0}점</span>
+                    </div>`;
+
+                if (!scores) {
+                    html += `<div style="font-size: 0.75rem; color: #94a3b8; margin-top: 2px; font-style: italic;">⏳ 파트너 점수 대기 중</div>`;
+                } else if (!isManualCompareMode) {
+                    html += `<div style="font-size: 0.75rem; color: #047857; margin-top: 2px; background: #ecfdf5; padding: 2px 4px; border-radius: 3px; font-weight: bold;">🔒 세부 점수 (비교하기 활성화 시 공개)</div>`;
+                } else {
+                    html += `<div style="font-size: 0.75rem; color: #1d4ed8; margin-top: 2px; font-weight: bold;">🎯 ${pScoreText}</div>`;
+                }
+
+                html += `</div>`;
+            });
+            html += `</div>`;
+        } else {
+            html += `<div style="color: #94a3b8; font-style: italic; font-size:0.8rem; margin-bottom: 6px;">ℹ️ 하위요소 없이 직접 입력된 평가입니다.</div>`;
         }
 
-        // 💡 1. 하위요소 영역명과 만점은 연동되어 항상 노출
-        html += `<div style="margin-bottom: 8px; font-size: 0.85rem;">
-            <div style="font-weight: bold; color: #334155; margin-bottom: 4px;">📐 하위요소 구조 (공통 영역명):</div>`;
-        
-        commonStructure.forEach((sf, idx) => {
-            // 파트너가 이 하위요소에 입력한 점수 데이터 추출
-            let pScoreText = "미입력";
-            if (partnerSubScores && partnerSubScores[idx]) {
-                const ps = partnerSubScores[idx];
-                pScoreText = `A:${ps.a} | B:${ps.b} | C:${ps.c} | D:${ps.d} | E:${ps.e}`;
-            }
-
-            html += `<div style="background: #ffffff; border: 1px solid #e2e8f0; padding: 6px 8px; border-radius: 4px; margin-bottom: 4px;">
-                <div style="display: flex; justify-content: space-between; font-weight: bold; color: #1e293b;">
-                    <span>${sf.name || '영역명 없음'}</span>
-                    <span>배점(만점): ${sf.max || 0}점</span>
-                </div>`;
-
-            // 💡 2. 하위요소별 점수는 [비교하기]를 누르기 전에는 숨김(블라인드), 눌렀을 때만 공개!
-            if (!scores) {
-                html += `<div style="font-size: 0.75rem; color: #94a3b8; margin-top: 2px; font-style: italic;">⏳ 파트너 점수 대기 중</div>`;
-            } else if (!isManualCompareMode) {
-                html += `<div style="font-size: 0.75rem; color: #047857; margin-top: 2px; background: #ecfdf5; padding: 2px 4px; border-radius: 3px; font-weight: bold;">🔒 세부 점수 (비교하기 활성화 시 공개)</div>`;
-            } else {
-                html += `<div style="font-size: 0.75rem; color: #1d4ed8; margin-top: 2px; font-weight: bold;">🎯 ${pScoreText}</div>`;
-            }
-
-            html += `</div>`;
-        });
-        html += `</div>`;
-
-        // 💡 3. 최종 A~E 점수 비교 블라인드 처리
+        // 💡 2. 최종 A~E 점수 비교 (하위요소 유무와 상관없이 항상 표시)
         if (!scores) {
             html += `<p style="color: #94a3b8; font-style: italic; font-size:0.8rem; text-align:center; margin-top:8px;">⏳ 팀원 최종 점수 입력 대기 중...</p>`;
         } else if (!isManualCompareMode) {
@@ -8587,7 +8585,6 @@ function renderPartnerManualData(asm, projectData) {
                     <span style="color: #047857; font-weight: bold; font-size: 0.8rem;">🔒 A~E 최종 점수 (비교하기 활성화 시 공개)</span>
                 </div>`;
         } else {
-            // [비교하기] 활성화 시 최종 점수 오픈
             html += `
                 <div style="margin-top: 8px;">
                     <div style="font-weight: bold; color: #1e293b; font-size: 0.8rem; margin-bottom: 4px;">🎯 산출된 A~E 최종 점수 비교:</div>
@@ -8603,6 +8600,7 @@ function renderPartnerManualData(asm, projectData) {
 
         html += `</div>`;
     });
+
     container.innerHTML = html;
 }
 
