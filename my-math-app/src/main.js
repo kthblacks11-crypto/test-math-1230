@@ -3932,70 +3932,74 @@ async function handleNextToPath1Result() {
 function renderGroupedCutScoreTable(mergedData) {
     document.getElementById('final-result-container').style.display = 'block';
     document.getElementById('final-ai-loading').style.display = 'none';
-    
+
     const tableHead = document.querySelector('#cut-score-result-table').previousElementSibling;
     if (tableHead) {
         tableHead.innerHTML = `<tr><th style="min-width:180px;">문항 범주 (M자형)</th><th>총 배점</th><th>예상 난이도</th><th>A (%)</th><th>B (%)</th><th>C (%)</th><th>D (%)</th><th>E (%)</th></tr>`;
-        tableHead.parentElement.style.display = 'block'; 
+        tableHead.parentElement.style.display = 'block';
     }
 
     const tbody = document.getElementById('cut-score-result-table');
-    
-    // 💡 A+ 그룹 방을 추가로 만들어 둡니다.
-    const groups = {
-        '선택형(객관식)_상': { typeStr: '선택형(객관식)', difficulty: '상', count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(false, '상') },
-        '선택형(객관식)_중': { typeStr: '선택형(객관식)', difficulty: '중', count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(false, '중') },
-        '선택형(객관식)_하': { typeStr: '선택형(객관식)', difficulty: '하', count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(false, '하') },
-        '서답형_상': { typeStr: '서답형', difficulty: '상', count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(true, '상') },
-        '서답형_중': { typeStr: '서답형', difficulty: '중', count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(true, '중') },
-        '서답형_하': { typeStr: '서답형', difficulty: '하', count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(true, '하') }
+
+    const toDiffLabel = (val) => {
+        const v = String(val ?? '').trim();
+        if (v === '상' || v === '어려움') return '어려움';
+        if (v === '중' || v === '보통') return '보통';
+        if (v === '하' || v === '쉬움') return '쉬움';
+        return '보통';
     };
-    
+
+    const groups = {
+        '선택형(객관식)_어려움': { typeStr: '선택형(객관식)', difficulty: '어려움', count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(false, '상') },
+        '선택형(객관식)_보통':   { typeStr: '선택형(객관식)', difficulty: '보통',   count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(false, '중') },
+        '선택형(객관식)_쉬움':   { typeStr: '선택형(객관식)', difficulty: '쉬움',   count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(false, '하') },
+        '서답형_어려움':         { typeStr: '서답형',         difficulty: '어려움', count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(true, '상') },
+        '서답형_보통':           { typeStr: '서답형',         difficulty: '보통',   count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(true, '중') },
+        '서답형_쉬움':           { typeStr: '서답형',         difficulty: '쉬움',   count: 0, scoreSum: 0, levels: {'A+':[], 'A':[], 'B':[], 'C':[], 'D':[], 'E':[]}, pcts: getBasePct(true, '하') }
+    };
+
     mergedData.forEach(q => {
         const typeStr = q.isShortAnswer ? '서답형' : '선택형(객관식)';
-        let diff = q.difficulty;
-        if (diff === '쉬움') diff = '하';
-        if (diff === '보통') diff = '중';
-        if (diff === '어려움') diff = '상';
+        const diffLabel = toDiffLabel(q.difficulty);
+        const key = `${typeStr}_${diffLabel}`;
 
-        const key = `${typeStr}_${diff}`;
         if (groups[key]) {
             groups[key].count++;
-            groups[key].scoreSum += q.score;
-            
+            groups[key].scoreSum += parseFloat(q.score) || 0;
+
             if (groups[key].levels[q.level]) {
                 groups[key].levels[q.level].push(q.num);
             } else {
-                groups[key].levels['C'].push(q.num); 
+                groups[key].levels['C'].push(q.num);
             }
         }
     });
 
-    // 노란색 하이라이트 매핑 (A+도 A와 동일한 컷오프 칸에 하이라이트 되도록 처리)
     const highlightMap = {
-        0: ['A+', 'A', 'E'],      
-        1: ['C'],           
-        2: ['A+', 'A', 'E'], 
-        3: ['A+', 'A', 'E'],      
-        4: ['C'],           
-        5: ['A+', 'A', 'E']       
+        0: ['A+', 'A', 'E'],
+        1: ['C'],
+        2: ['A+', 'A', 'E'],
+        3: ['A+', 'A', 'E'],
+        4: ['C'],
+        5: ['A+', 'A', 'E']
     };
 
     let html = '';
-    
+
     Object.values(groups).forEach((g, index) => {
         const isEmpty = g.count === 0;
         let bottomBorder = (index === 2) ? 'border-bottom: 3px double #64748b;' : 'border-bottom: 1px solid #e2e8f0;';
         const rowStyle = isEmpty ? `background: #f8fafc; opacity: 0.5; ${bottomBorder}` : bottomBorder;
-        const diffColor = isEmpty ? '#cbd5e1' : (g.difficulty === '상' ? '#ef4444' : g.difficulty === '중' ? '#f59e0b' : '#22c55e');
+        const diffColor = isEmpty
+            ? '#cbd5e1'
+            : (g.difficulty === '어려움' ? '#ef4444' : (g.difficulty === '보통' ? '#f59e0b' : '#22c55e'));
         const countText = isEmpty ? '0문항' : `총 ${g.count}문항`;
         const scoreText = isEmpty ? '-' : g.scoreSum.toFixed(1);
-        
+
         let qNumHtml = '';
         if (isEmpty) {
             qNumHtml = '<div style="color:#94a3b8; font-size:0.8rem; margin-bottom:4px;">해당 문항 없음</div>';
         } else {
-            // 💡 A+ 도 찾아서 출력! (A+는 빨간 글씨로 돋보이게 처리합니다)
             ['A+', 'A', 'B', 'C', 'D', 'E'].forEach(lvl => {
                 if (g.levels[lvl].length > 0) {
                     let lvlLabel = lvl === 'A+' ? '<strong style="color:#ef4444;">A+</strong>' : `<strong>${lvl}</strong>`;
@@ -4008,14 +4012,14 @@ function renderGroupedCutScoreTable(mergedData) {
             const disabledAttr = isEmpty ? 'disabled' : '';
             let bgStyle = isEmpty ? 'background: #e2e8f0;' : 'background: white;';
             let borderStyle = 'border: 1px solid #cbd5e1;';
-            
+
             if (!isEmpty && highlightMap[index].includes(lvl)) {
-                bgStyle = 'background: #fef08a;'; 
-                borderStyle = 'border: 2px solid #eab308;'; 
+                bgStyle = 'background: #fef08a;';
+                borderStyle = 'border: 2px solid #eab308;';
             }
-            
+
             return `<input type="number" class="pct-${lvl} pct-input" value="" ${disabledAttr} oninput="markAsModified(this); calculateTotalCutScores()" style="width: 60px; padding: 4px; text-align: center; border-radius: 4px; font-weight: bold; color: #1e293b; ${bgStyle} ${borderStyle} transition: 0.2s;">`;
-        };  
+        };
 
         html += `
         <tr style="${rowStyle}" class="cut-score-row" data-score="${g.scoreSum}" data-count="1">
@@ -6749,17 +6753,22 @@ function renderCollaborativeTable(projectData, asm) {
                             ${typeof isEditingTableNum !== 'undefined' && isEditingTableNum ? '문항저장' : '번호수정'}
                         </button>
                     </th>
-                    <th style="min-width: 120px;">
+                    <th style="min-width: 185px; text-align:center;">
                         난이도<br>
-                        <div style="font-size:0.75rem; font-weight:normal; margin-top:4px; display:flex; gap:4px; justify-content:center;">
-                            <select id="batch-diff-val" style="padding:2px; border-radius:4px;" onchange="lastBatchDiff = this.value">
-                            <option value="상" ${typeof lastBatchDiff !== 'undefined' && lastBatchDiff === '상' ? 'selected' : ''}>상</option>
-                            <option value="중" ${typeof lastBatchDiff !== 'undefined' && lastBatchDiff === '중' ? 'selected' : ''}>중</option>
-                            <option value="하" ${typeof lastBatchDiff !== 'undefined' && lastBatchDiff === '하' ? 'selected' : ''}>하</option>
-                        </select>
-                            <button onclick="applyBatchDifficulty()" style="background:#2563eb; color:white; border:none; border-radius:4px; cursor:pointer;">일괄넣기</button>
+                        <div style="font-size:0.75rem; font-weight:normal; margin-top:4px; display:flex; gap:4px; justify-content:center; align-items:center;">
+                            <select id="batch-diff-val" style="padding:2px 4px; border-radius:4px;" onchange="lastBatchDiff = this.value">
+                                <option value="어려움" ${typeof lastBatchDiff !== 'undefined' && (lastBatchDiff === '어려움' || lastBatchDiff === '상') ? 'selected' : ''}>어려움</option>
+                                <option value="보통" ${typeof lastBatchDiff === 'undefined' || !lastBatchDiff || lastBatchDiff === '보통' || lastBatchDiff === '중' ? 'selected' : ''}>보통</option>
+                                <option value="쉬움" ${typeof lastBatchDiff !== 'undefined' && (lastBatchDiff === '쉬움' || lastBatchDiff === '하') ? 'selected' : ''}>쉬움</option>
+                            </select>
+                            <button type="button" onclick="applyBatchDifficulty()" style="background:#2563eb; color:white; border:none; border-radius:4px; padding:2px 6px; cursor:pointer;">일괄넣기</button>
                         </div>
-                    </th> 
+                        <div style="display:flex; justify-content:space-around; font-size:0.72rem; color:#334155; margin-top:5px; padding:2px 4px; padding-left:22px; background:#e2e8f0; border-radius:4px;">
+                            <span>어려움</span>
+                            <span>보통</span>
+                            <span>쉬움</span>
+                        </div>
+                    </th>
                     <th>배점</th>
                     
                     <th style="background: #f8fafc; min-width: 135px; text-align: center; vertical-align: middle;">
@@ -6824,7 +6833,7 @@ function renderCollaborativeTable(projectData, asm) {
             }
         }
 
-        const diff = q.difficulty || '선택하세요';
+        const diff = normalizeDifficultyLabel(q.difficulty);
 
         let aiCellContentHtml = '';
         if (typeof isAiHidden !== 'undefined' && isAiHidden) {
@@ -6848,15 +6857,30 @@ function renderCollaborativeTable(projectData, asm) {
 
         html += `<tr style="${trStyle}">
             <td style="font-size: 0.9rem; font-weight:bold; text-align:center;">${numCellHtml}</td>
-            <td style="width: 120px; vertical-align: middle;">
-                <div style="display: flex; align-items: center; justify-content: center; gap: 6px;">
-                    <input type="checkbox" class="diff-batch-cb" data-idx="${qIdx}" style="transform: scale(1.3); margin: 0;">
-                    <select class="diff-select" onchange="updateBaseDifficulty(${qIdx}, this.value)" style="padding:4px; border-radius:4px; width: 75px; font-weight: 500;">
-                        <option value=""   ${diff==='선택하세요' || diff===''?'selected':''}>선택</option>
-                        <option value="상" ${diff==='상'?'selected':''}>상</option>
-                        <option value="중" ${diff==='중'?'selected':''}>중</option>
-                        <option value="하" ${diff==='하'?'selected':''}>하</option>
-                    </select>
+            <td style="min-width: 185px; vertical-align: middle;">
+                <div style="display: flex; align-items: center; justify-content: space-around; gap: 6px;">
+                    <input type="checkbox" class="diff-batch-cb" data-idx="${qIdx}" title="일괄적용 대상 선택" style="transform: scale(1.2); margin: 0;">
+                    <label style="display:inline-flex; justify-content:center; align-items:center; flex:1; cursor:pointer;">
+                        <input type="radio" name="diff-radio-${qIdx}" value="어려움"
+                               data-prev="${diff === '어려움' ? 'true' : 'false'}"
+                               ${diff === '어려움' ? 'checked' : ''}
+                               onclick="handleDifficultyRadioClick(${qIdx}, '어려움', this)"
+                               style="transform: scale(1.2); cursor:pointer;">
+                    </label>
+                    <label style="display:inline-flex; justify-content:center; align-items:center; flex:1; cursor:pointer;">
+                        <input type="radio" name="diff-radio-${qIdx}" value="보통"
+                               data-prev="${diff === '보통' ? 'true' : 'false'}"
+                               ${diff === '보통' ? 'checked' : ''}
+                               onclick="handleDifficultyRadioClick(${qIdx}, '보통', this)"
+                               style="transform: scale(1.2); cursor:pointer;">
+                    </label>
+                    <label style="display:inline-flex; justify-content:center; align-items:center; flex:1; cursor:pointer;">
+                        <input type="radio" name="diff-radio-${qIdx}" value="쉬움"
+                               data-prev="${diff === '쉬움' ? 'true' : 'false'}"
+                               ${diff === '쉬움' ? 'checked' : ''}
+                               onclick="handleDifficultyRadioClick(${qIdx}, '쉬움', this)"
+                               style="transform: scale(1.2); cursor:pointer;">
+                    </label>
                 </div>
             </td>
             <td><input type="number" step="0.1" class="score-input" data-num="${q.num}" value="${q.score}" onchange="updateBaseScore(${qIdx}, this.value)" style="width:50px;"></td>
@@ -6959,6 +6983,38 @@ function renderCollaborativeTable(projectData, asm) {
     if (typeof parsedScores !== 'undefined') parsedScores = baseQuestions;
     if (typeof initDiffShiftClick === 'function') setTimeout(initDiffShiftClick, 100); 
 }
+
+// 상/중/하 <-> 어려움/보통/쉬움 정규화 헬퍼
+function normalizeDifficultyLabel(val) {
+    const v = String(val ?? '').trim();
+    if (v === '상' || v === '어려움') return '어려움';
+    if (v === '중' || v === '보통') return '보통';
+    if (v === '하' || v === '쉬움') return '쉬움';
+    return '';
+}
+
+// 문항별 난이도 라디오 클릭 처리 (같은 값 다시 누르면 선택 해제 가능)
+function handleDifficultyRadioClick(qIdx, label, radioEl) {
+    const prevVal = radioEl.getAttribute('data-prev') === 'true';
+    const radios = document.querySelectorAll(`input[name="diff-radio-${qIdx}"]`);
+    radios.forEach(r => r.setAttribute('data-prev', 'false'));
+
+    let nextVal = label;
+    if (prevVal) {
+        radioEl.checked = false;
+        nextVal = '';
+    } else {
+        radioEl.checked = true;
+        radioEl.setAttribute('data-prev', 'true');
+    }
+
+    if (typeof updateBaseDifficulty === 'function') {
+        updateBaseDifficulty(qIdx, nextVal);
+    }
+}
+
+window.handleDifficultyRadioClick = handleDifficultyRadioClick;
+window.normalizeDifficultyLabel = normalizeDifficultyLabel;
 
 let isEditingTableNum = false;
 
@@ -7295,13 +7351,14 @@ async function updateBaseDifficulty(qIdx, diffValue) {
     try {
         const docRef = db.collection('user_projects').doc(currentProjectId);
         const doc = await docRef.get();
-        if(doc.exists) {
+        if (doc.exists) {
             let assessments = doc.data().assessments;
-            // 해당 문항의 난이도를 업데이트
             assessments[currentEditingAssessmentIndex].parsedScores[qIdx].difficulty = diffValue;
             await docRef.update({ assessments: assessments });
         }
-    } catch(e) { console.error("난이도 갱신 실패", e); }
+    } catch (e) {
+        console.error("난이도 갱신 실패", e);
+    }
 }
 
 // 👇 아래 코드로 통째로 교체해주세요!
@@ -7461,25 +7518,36 @@ async function markAsReady() {
 }
 
 async function applyBatchDifficulty() {
-    const val = document.getElementById('batch-diff-val').value;
-    lastBatchDiff = val; // ✨ 마지막으로 선택한 난이도를 시스템에 강제 저장!
-    
+    const rawVal = document.getElementById('batch-diff-val')?.value || '보통';
+    const val = (typeof normalizeDifficultyLabel === 'function')
+        ? (normalizeDifficultyLabel(rawVal) || rawVal)
+        : rawVal;
+
+    if (typeof lastBatchDiff !== 'undefined') {
+        lastBatchDiff = val;
+    }
+
     const cbs = document.querySelectorAll('.diff-batch-cb:checked');
-    if(cbs.length === 0) { alert("선택된 문항이 없습니다. 왼쪽 체크박스를 선택해주세요."); return; }
+    if (cbs.length === 0) {
+        alert("선택된 문항이 없습니다. 왼쪽 체크박스를 선택해주세요.");
+        return;
+    }
 
     try {
         const docRef = db.collection('user_projects').doc(currentProjectId);
         const doc = await docRef.get();
-        if(doc.exists) {
+        if (doc.exists) {
             let assessments = doc.data().assessments;
             cbs.forEach(cb => {
-                const idx = parseInt(cb.getAttribute('data-idx'));
-                assessments[currentEditingAssessmentIndex].parsedScores[idx].difficulty = val;
+                const idx = parseInt(cb.getAttribute('data-idx'), 10);
+                if (!isNaN(idx) && assessments[currentEditingAssessmentIndex]?.parsedScores?.[idx]) {
+                    assessments[currentEditingAssessmentIndex].parsedScores[idx].difficulty = val;
+                }
             });
             await docRef.update({ assessments: assessments });
         }
-    } catch(e) { 
-        alert("일괄 적용 실패: " + e.message); 
+    } catch (e) {
+        alert("일괄 적용 실패: " + e.message);
     }
 }
 
