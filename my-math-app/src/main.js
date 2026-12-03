@@ -6862,7 +6862,7 @@ function renderCollaborativeTable(projectData, asm) {
             <td style="font-size: 0.9rem; font-weight:bold; text-align:center;">${numCellHtml}</td>
             <td style="width: 142px; min-width: 142px; vertical-align: middle; padding-left:4px; padding-right:4px;">
                 <div style="display: flex; align-items: center;">
-                    <div style="width:26px; flex-shrink:0; border-right:1px dashed #cbd5e1; display:flex; justify-content:center; align-items:center; padding-right:2px;">
+                    <div style="width:26px; height:36px; flex-shrink:0; border-right:1px dashed #94a3b8; display:flex; justify-content:center; align-items:center; padding-right:2px;">
                         <input type="checkbox" class="diff-batch-cb" data-idx="${qIdx}" title="일괄적용 대상 선택" style="transform: scale(1.15); margin: 0; cursor:pointer;">
                     </div>
                     <div style="display: flex; flex:1; justify-content:space-around; align-items:center; padding-left:2px;">
