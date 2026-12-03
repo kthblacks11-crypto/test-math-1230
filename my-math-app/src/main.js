@@ -6753,7 +6753,7 @@ function renderCollaborativeTable(projectData, asm) {
                             ${typeof isEditingTableNum !== 'undefined' && isEditingTableNum ? '문항저장' : '번호수정'}
                         </button>
                     </th>
-                    <th style="min-width: 185px; text-align:center;">
+                    <th style="width: 142px; min-width: 142px; text-align:center;">
                         난이도<br>
                         <div style="font-size:0.75rem; font-weight:normal; margin-top:4px; display:flex; gap:4px; justify-content:center; align-items:center;">
                             <select id="batch-diff-val" style="padding:2px 4px; border-radius:4px;" onchange="lastBatchDiff = this.value">
@@ -6763,10 +6763,13 @@ function renderCollaborativeTable(projectData, asm) {
                             </select>
                             <button type="button" onclick="applyBatchDifficulty()" style="background:#2563eb; color:white; border:none; border-radius:4px; padding:2px 6px; cursor:pointer;">일괄넣기</button>
                         </div>
-                        <div style="display:flex; justify-content:space-around; font-size:0.72rem; color:#334155; margin-top:5px; padding:2px 4px; padding-left:22px; background:#e2e8f0; border-radius:4px;">
-                            <span>어려움</span>
-                            <span>보통</span>
-                            <span>쉬움</span>
+                        <div style="display:flex; align-items:center; font-size:0.7rem; color:#334155; margin-top:5px; padding:2px 0; background:#e2e8f0; border-radius:4px;">
+                            <span style="width:26px; flex-shrink:0; border-right:1px dashed #94a3b8; text-align:center;">선택</span>
+                            <div style="display:flex; flex:1; justify-content:space-around; padding:0 2px;">
+                                <span>어려움</span>
+                                <span>보통</span>
+                                <span>쉬움</span>
+                            </div>
                         </div>
                     </th>
                     <th>배점</th>
@@ -6857,30 +6860,34 @@ function renderCollaborativeTable(projectData, asm) {
 
         html += `<tr style="${trStyle}">
             <td style="font-size: 0.9rem; font-weight:bold; text-align:center;">${numCellHtml}</td>
-            <td style="min-width: 185px; vertical-align: middle;">
-                <div style="display: flex; align-items: center; justify-content: space-around; gap: 6px;">
-                    <input type="checkbox" class="diff-batch-cb" data-idx="${qIdx}" title="일괄적용 대상 선택" style="transform: scale(1.2); margin: 0;">
-                    <label style="display:inline-flex; justify-content:center; align-items:center; flex:1; cursor:pointer;">
-                        <input type="radio" name="diff-radio-${qIdx}" value="어려움"
-                               data-prev="${diff === '어려움' ? 'true' : 'false'}"
-                               ${diff === '어려움' ? 'checked' : ''}
-                               onclick="handleDifficultyRadioClick(${qIdx}, '어려움', this)"
-                               style="transform: scale(1.2); cursor:pointer;">
-                    </label>
-                    <label style="display:inline-flex; justify-content:center; align-items:center; flex:1; cursor:pointer;">
-                        <input type="radio" name="diff-radio-${qIdx}" value="보통"
-                               data-prev="${diff === '보통' ? 'true' : 'false'}"
-                               ${diff === '보통' ? 'checked' : ''}
-                               onclick="handleDifficultyRadioClick(${qIdx}, '보통', this)"
-                               style="transform: scale(1.2); cursor:pointer;">
-                    </label>
-                    <label style="display:inline-flex; justify-content:center; align-items:center; flex:1; cursor:pointer;">
-                        <input type="radio" name="diff-radio-${qIdx}" value="쉬움"
-                               data-prev="${diff === '쉬움' ? 'true' : 'false'}"
-                               ${diff === '쉬움' ? 'checked' : ''}
-                               onclick="handleDifficultyRadioClick(${qIdx}, '쉬움', this)"
-                               style="transform: scale(1.2); cursor:pointer;">
-                    </label>
+            <td style="width: 142px; min-width: 142px; vertical-align: middle; padding-left:4px; padding-right:4px;">
+                <div style="display: flex; align-items: center;">
+                    <div style="width:26px; flex-shrink:0; border-right:1px dashed #cbd5e1; display:flex; justify-content:center; align-items:center; padding-right:2px;">
+                        <input type="checkbox" class="diff-batch-cb" data-idx="${qIdx}" title="일괄적용 대상 선택" style="transform: scale(1.15); margin: 0; cursor:pointer;">
+                    </div>
+                    <div style="display: flex; flex:1; justify-content:space-around; align-items:center; padding-left:2px;">
+                        <label style="display:inline-flex; justify-content:center; align-items:center; cursor:pointer; padding:2px;">
+                            <input type="radio" name="diff-radio-${qIdx}" value="어려움"
+                                   data-prev="${diff === '어려움' ? 'true' : 'false'}"
+                                   ${diff === '어려움' ? 'checked' : ''}
+                                   onclick="handleDifficultyRadioClick(${qIdx}, '어려움', this)"
+                                   style="transform: scale(1.15); margin:0; cursor:pointer;">
+                        </label>
+                        <label style="display:inline-flex; justify-content:center; align-items:center; cursor:pointer; padding:2px;">
+                            <input type="radio" name="diff-radio-${qIdx}" value="보통"
+                                   data-prev="${diff === '보통' ? 'true' : 'false'}"
+                                   ${diff === '보통' ? 'checked' : ''}
+                                   onclick="handleDifficultyRadioClick(${qIdx}, '보통', this)"
+                                   style="transform: scale(1.15); margin:0; cursor:pointer;">
+                        </label>
+                        <label style="display:inline-flex; justify-content:center; align-items:center; cursor:pointer; padding:2px;">
+                            <input type="radio" name="diff-radio-${qIdx}" value="쉬움"
+                                   data-prev="${diff === '쉬움' ? 'true' : 'false'}"
+                                   ${diff === '쉬움' ? 'checked' : ''}
+                                   onclick="handleDifficultyRadioClick(${qIdx}, '쉬움', this)"
+                                   style="transform: scale(1.15); margin:0; cursor:pointer;">
+                        </label>
+                    </div>
                 </div>
             </td>
             <td><input type="number" step="0.1" class="score-input" data-num="${q.num}" value="${q.score}" onchange="updateBaseScore(${qIdx}, this.value)" style="width:50px;"></td>
