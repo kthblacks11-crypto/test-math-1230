@@ -5167,23 +5167,31 @@ async function deleteProject(projectId, event) {
 // 2. 새 폴더 만들기 (DB에 저장)
 async function createNewProject() {
     const user = auth.currentUser;
-    if(!user) { alert("로그인이 필요합니다."); return; }
+    if (!user) { alert("로그인이 필요합니다."); return; }
 
     const projectName = prompt("새로운 폴더 이름을 입력하세요.\n(예: 2026학년도 1학기 A고등학교)");
-    if(!projectName || projectName.trim() === "") return;
+    if (!projectName || projectName.trim() === "") return;
+
+    // 방장 닉네임 가져오기 (없으면 이메일 앞부분으로 대체)
+    const ownerNickname = user.displayName || (user.email ? user.email.split('@')[0] : "선생님");
 
     try {
         await db.collection('user_projects').add({
             uid: user.uid,
-            ownerEmail: user.email, // 💡 [추가] 폴더 방장의 이메일 기록
-            collaborators: [user.email], // 💡 [추가] 이 폴더를 볼 수 있는 사람 명단 (처음엔 나 혼자)
+            ownerEmail: user.email,
+            ownerNickname: ownerNickname, // 💡 [추가] 방장 닉네임
+            collaborators: [user.email],
+            collaboratorNicknames: [ownerNickname], // 💡 [추가] 참여자 닉네임 목록(검색/목록 확인용)
+            collaboratorMap: { // 💡 [선택] 이메일별 닉네임 매핑(추후 개별 수정/매칭용)
+                [user.email]: ownerNickname
+            },
             name: projectName.trim(),
             createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-            assessments: [] 
+            assessments: []
         });
         alert("✨ 새 폴더가 생성되었습니다!");
         loadProjects(); // 화면 새로고침
-    } catch(e) {
+    } catch (e) {
         alert("폴더 생성 실패: " + e.message);
     }
 }
@@ -5273,6 +5281,27 @@ async function openProject(projectId, projectName) {
     // ✨ id 대신 class를 사용하여 내부/외부 버튼 모두 연동되도록 수정
     document.getElementById('project-detail-title').innerHTML = `📂 ${projectName} <button class="save-btn" onclick="openMemoBoard()" style="width: auto; margin: 0 0 0 15px; padding: 0.4rem 0.8rem; font-size: 0.85rem; background: #f59e0b; display: inline-block;">💬 업무 메모 <span class="unread-memo-badge" style="background: #ef4444; color: white; border-radius: 10px; padding: 2px 6px; font-size: 0.7rem; margin-left: 5px; display: none;">0</span></button>`;
     document.getElementById('project-detail-view').style.display = 'block';
+
+    // 💡 폴더 클릭 시 기존 폴더에 누락된 닉네임만 1회 채우기
+    try {
+        const user = auth.currentUser;
+        if (user && projectId) {
+            const nick = user.displayName || (user.email ? user.email.split('@')[0] : "선생님");
+            const docRef = db.collection('user_projects').doc(projectId);
+            const snap = await docRef.get();
+            if (snap.exists) {
+                const d = snap.data() || {};
+                const patch = {};
+                if (!d.ownerNickname && d.ownerEmail === user.email) patch.ownerNickname = nick;
+                if (!Array.isArray(d.collaboratorNicknames) || !d.collaboratorNicknames.includes(nick)) {
+                    patch.collaboratorNicknames = firebase.firestore.FieldValue.arrayUnion(nick);
+                }
+                if (Object.keys(patch).length > 0) await docRef.update(patch);
+            }
+        }
+    } catch (e) {
+        console.warn("닉네임 기록 생략:", e);
+    }
 
     await loadProjectDetails();
 }
