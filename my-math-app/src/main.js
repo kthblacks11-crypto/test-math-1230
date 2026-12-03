@@ -972,8 +972,8 @@ async function executeAnalysis() {
             }
         }
         const referenceDBText = await fetchReferenceQuestions(currentSubject);
-        // 💡 [핀셋 추가] 백엔드 exam_analysis에 전달할 성취기준 목록(standardsInfo) 생성
-        let standardsInfo = "";
+        // 💡 [핀셋 수정] 이미 위에서 let standardsInfo가 선언되어 있으므로 재선언(let) 없이 값만 채움
+        standardsInfo = "";
         if (typeof subjectData !== "undefined" && subjectData) {
             if (currentSubject && subjectData[currentSubject] && Array.isArray(subjectData[currentSubject].standards) && subjectData[currentSubject].standards.length > 0) {
                 standardsInfo += `\n--- ${subjectData[currentSubject].title || currentSubject} ---\n`;
