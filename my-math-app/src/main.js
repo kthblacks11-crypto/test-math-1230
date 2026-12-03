@@ -5595,16 +5595,25 @@ async function saveAssessmentToProject() {
     saveBtn.disabled = true;
 
     let latestScores = [];
+    const existingScores = (cachedAsmData && cachedAsmData.parsedScores) ? cachedAsmData.parsedScores : (parsedScores || []);
+
     document.querySelectorAll('.score-input').forEach((input, idx) => {
-        const selects = document.querySelectorAll('.level-select');
-        const diffs = document.querySelectorAll('.diff-select');
+        const prevItem = existingScores[idx] || {};
+        const checkedRadio = document.querySelector(`input[name="diff-radio-${idx}"]:checked`);
+        const diffSelect = document.querySelectorAll('.diff-select')[idx];
+        
+        // 라디오 버튼(어려움/보통/쉬움) 우선 확인, 없으면 기존 셀렉트나 이전 데이터 유지
+        const currentDiff = checkedRadio ? checkedRadio.value : (diffSelect ? diffSelect.value : (prevItem.difficulty || '보통'));
+
         latestScores.push({
-            num: input.getAttribute('data-num') || String(idx + 1), score: parseFloat(input.value) || 0,
-            level: selects[idx] ? selects[idx].value : 'C', difficulty: diffs[idx] ? diffs[idx].value : '중',
+            ...prevItem, // 기존 AI 판정(level, reason, imageId 등)을 모두 안전하게 유지!
+            num: input.getAttribute('data-num') || String(idx + 1),
+            score: parseFloat(input.value) || 0,
+            difficulty: currentDiff,
             isShortAnswer: String(input.getAttribute('data-num')).includes('서')
         });
     });
-    if(latestScores.length > 0) parsedScores = latestScores;
+    if (latestScores.length > 0) parsedScores = latestScores;
 
     let myMTable = [];
     document.querySelectorAll('#cut-score-result-table .cut-score-row').forEach(row => {
@@ -6268,13 +6277,20 @@ window.addEventListener('popstate', function(event) {
 async function sendAiResultsToTable(isFromSaveBank = false) {
     if (extractedQuestionsArray.length === 0) { alert("분석된 문항이 없습니다."); return; }
 
-    // 1. 화면의 입력값(번호, 텍스트, 배점)을 배열에 최신화
+    // 1. 화면의 입력값(번호, 텍스트, 배점)을 배열에 최신화 및 A+ 보정
     extractedQuestionsArray.forEach((q, idx) => {
         const numInput = document.querySelector(`input[oninput*="extractedQuestionsArray[${idx}].num"]`);
         if (numInput) q.num = numInput.value.trim();
 
         const textInput = document.querySelectorAll('.q-edit-area')[idx];
         if (textInput) q.text = textInput.value;
+
+        // 💡 판정 이유에 [A+ 가 명시되어 있는데 level이 누락/오류인 경우 A+로 정확히 보정
+        if (q.reason && (q.reason.includes('[A+') || q.reason.includes('A+ 킬러'))) {
+            if (!q.level || q.level === 'C' || q.level === '판정필요') {
+                q.level = 'A+';
+            }
+        }
     });
 
     // 1-1. 중복 번호만 검사 (빈 번호는 핀셋 읽기 등으로 추후 채울 수 있도록 허용)
@@ -9783,6 +9799,17 @@ async function startExamAiAnalysis(base64Data) {
             let score = scoreMatch ? scoreMatch[1] : "0";
             let level = levelMatch ? levelMatch[1].trim() : "C";
             let reason = reasonMatch ? reasonMatch[1].trim() : "AI 판정 이유가 분석되지 않았습니다.";
+
+            // 💡 [핀셋 보정] [수준] 태그가 없거나 'C'로 떨어진 경우, 본문/이유의 [A+ 표기 또는 A+ 킬러 문구를 기준으로 'A+' 복구
+            const combinedForLevelCheck = `${block} ${reason}`;
+            if (
+                level === "C" &&
+                (combinedForLevelCheck.includes("[A+") ||
+                 /A\+\s*킬러/.test(combinedForLevelCheck) ||
+                 /\[수준\]\s*A\+/.test(combinedForLevelCheck))
+            ) {
+                level = "A+";
+            }
             
             let pureText = contentMatch ? contentMatch[1].trim() : block;
             
