@@ -67,7 +67,7 @@ const auth = firebase.auth();
 const provider = new firebase.auth.GoogleAuthProvider();
 const storage = firebase.storage();
 
-const CURRENT_VERSION = "1.2.14"; 
+const CURRENT_VERSION = "1.2.15"; 
 // 2026년 9월 14일 최종수정처리됨
 // 읽기 횟수를 절약하는 버전 체크 방식 (onSnapshot 대신 get 사용)
 function startAppVersionCheck() {
