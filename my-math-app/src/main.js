@@ -67,7 +67,7 @@ const auth = firebase.auth();
 const provider = new firebase.auth.GoogleAuthProvider();
 const storage = firebase.storage();
 
-const CURRENT_VERSION = "1.2.15"; 
+const CURRENT_VERSION = "1.3.1"; 
 // 2026년 9월 14일 최종수정처리됨
 // 읽기 횟수를 절약하는 버전 체크 방식 (onSnapshot 대신 get 사용)
 function startAppVersionCheck() {
@@ -8513,14 +8513,25 @@ async function loadManualAssessmentWorkspace() {
         manualWorkspaceUnsubscribe();
     }
 
+    const targetName = asm.name;
+
     manualWorkspaceUnsubscribe = docRef.onSnapshot((doc) => {
         if (!doc.exists) return;
         const projectData = doc.data();
-        const asm = projectData.assessments[currentEditingAssessmentIndex];
-        if (!asm) return;
+        const list = projectData.assessments || [];
+        let targetAsm = list[currentEditingAssessmentIndex];
 
-        renderPartnerManualData(asm, projectData);
-        updateManualTableStatus(asm, projectData);
+        if (!targetAsm || (targetName && targetAsm.name !== targetName)) {
+            const foundIdx = list.findIndex(item => item.name === targetName);
+            if (foundIdx !== -1) {
+                currentEditingAssessmentIndex = foundIdx;
+                targetAsm = list[foundIdx];
+            }
+        }
+        if (!targetAsm) return;
+
+        renderPartnerManualData(targetAsm, projectData);
+        updateManualTableStatus(targetAsm, projectData);
     });
 }
 
@@ -8803,9 +8814,12 @@ async function saveManualAssessmentToProject() {
             
             saveBtn.innerHTML = "✅ 저장 완료";
             saveBtn.style.background = "#10b981";
+            saveBtn.disabled = false;
+            lockManualInputs(true);
             
-            if(typeof loadProjectDetails === 'function') loadProjectDetails(); 
-            loadManualAssessmentWorkspace(); 
+            if (typeof loadProjectDetails === 'function') loadProjectDetails();
+            renderPartnerManualData(asm, projectData);
+            updateManualTableStatus(asm, projectData);
         }
     } catch(e) {
         console.error("수행평가 저장 에러:", e);
@@ -8900,9 +8914,12 @@ async function syncManualStructureFromDB() {
 
 // 9. 잠금 제어 유틸
 function lockManualInputs(isLock) {
-    document.querySelectorAll('.my-manual-score-input, .manual-domain-input, .manual-sub-input').forEach(input => {
+    const selector = '.my-manual-score-input, .manual-domain-input, .manual-sub-input, .sub-factor-name, .sub-factor-max, .sub-a, .sub-b, .sub-c, .sub-d, .sub-e';
+    document.querySelectorAll(selector).forEach(input => {
         input.disabled = isLock;
-        input.style.background = isLock ? "#f1f5f9" : "#ffffff";
+        if (!input.readOnly) {
+            input.style.background = isLock ? "#f1f5f9" : "#ffffff";
+        }
     });
 }
 
@@ -8959,12 +8976,20 @@ function openNewManualAssessmentModal() {
     if (nameInput) nameInput.value = '';
     if (weightInput) weightInput.value = '';
 
+    // 기존 실시간 감시 해제
+    if (manualWorkspaceUnsubscribe) {
+        manualWorkspaceUnsubscribe();
+        manualWorkspaceUnsubscribe = null;
+    }
+    isManualCompareMode = false;
+
     // 3. 메인 A~E 컷오프 점수 입력칸 비우기
     ['manual-a', 'manual-b', 'manual-c', 'manual-d', 'manual-e'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
             el.value = '';
             el.readOnly = false;
+            el.style.background = '#ffffff';
         }
     });
 
