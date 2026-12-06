@@ -10183,14 +10183,20 @@ window.clearExamFile = async function() {
     const extractAllRadio = document.querySelector('input[name="extractMode"][value="all"]');
     if (extractAllRadio) extractAllRadio.checked = true; 
     
-    const rangeInputs = ['exam-start-num', 'exam-end-num', 'exam-short-start', 'exam-short-end', 'exam-tweezer-nums'];
-    rangeInputs.forEach(id => {
+    const defaultValues = {
+        'exam-start-num': '1',
+        'exam-end-num': '10',
+        'exam-short-start': '1',
+        'exam-short-end': '5',
+        'exam-tweezer-nums': ''
+    };
+    Object.entries(defaultValues).forEach(([id, val]) => {
         const el = document.getElementById(id);
-        if (el) el.value = '';
+        if (el) el.value = val;
     });
-    
-    if (document.getElementById('exam-check-choice')) document.getElementById('exam-check-choice').checked = false;
-    if (document.getElementById('exam-check-short')) document.getElementById('exam-check-short').checked = false;
+
+    if (document.getElementById('exam-check-choice')) document.getElementById('exam-check-choice').checked = true;
+    if (document.getElementById('exam-check-short')) document.getElementById('exam-check-short').checked = true;
 
     if (typeof toggleExamRangeInputs === 'function') toggleExamRangeInputs();
     // 💡 [추가된 부분 끝]
@@ -10298,15 +10304,21 @@ window.startEditAssessment = function(index) {
     const extractAllRadio = document.querySelector('input[name="extractMode"][value="all"]');
     if (extractAllRadio) extractAllRadio.checked = true;
     
-    const rangeInputs = ['exam-start-num', 'exam-end-num', 'exam-short-start', 'exam-short-end', 'exam-tweezer-nums'];
-    rangeInputs.forEach(id => {
+    const defaultValues = {
+        'exam-start-num': '1',
+        'exam-end-num': '10',
+        'exam-short-start': '1',
+        'exam-short-end': '5',
+        'exam-tweezer-nums': ''
+    };
+    Object.entries(defaultValues).forEach(([id, val]) => {
         const el = document.getElementById(id);
-        if (el) el.value = '';
+        if (el) el.value = val;
     });
-    
-    if (document.getElementById('exam-check-choice')) document.getElementById('exam-check-choice').checked = false;
-    if (document.getElementById('exam-check-short')) document.getElementById('exam-check-short').checked = false;
 
+    if (document.getElementById('exam-check-choice')) document.getElementById('exam-check-choice').checked = true;
+    if (document.getElementById('exam-check-short')) document.getElementById('exam-check-short').checked = true;
+    
     if (typeof toggleExamRangeInputs === 'function') toggleExamRangeInputs();
     // 💡 [추가된 부분 끝]
 
