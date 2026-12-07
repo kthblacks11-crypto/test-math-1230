@@ -1904,11 +1904,6 @@ function updateCountsFromSecretNotebook() {
     }
 }
 
-// 💡 [호환 연결] changeSubject / syncWithDatabaseSilently 호출명과 안전하게 연결
-function updateCountsFromSubjectCache() {
-    updateCountsFromSecretNotebook();
-}
-
 
 // 🌟 3. IndexedDB와 연동된 백그라운드 핀셋 동기화 함수
 async function syncWithDatabaseSilently() {
