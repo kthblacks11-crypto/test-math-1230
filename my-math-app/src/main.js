@@ -3142,11 +3142,6 @@ async function loadStandardsFromDB() {
     }
 }
 
-
-
-
-
-
 async function checkLogin() {
     if (!auth.currentUser) {
         alert("이 기능을 사용하려면 '구글 아이디로 시작' 로그인이 필요합니다.\n확인을 누르면 로그인 화면으로 이동합니다.");
@@ -9785,7 +9780,7 @@ async function startExamAiAnalysis(base64Data) {
     const extractMode = document.querySelector('input[name="extractMode"]:checked')?.value || 'all';
     const isExtractAll = (extractMode === 'all');
     
-   // 💡 [추가] 핀셋 모드 변수 수집
+    // 💡 [추가] 핀셋 모드 변수 수집
     const isTweezerMode = (extractMode === 'tweezer');
     const tweezerNums = document.getElementById('exam-tweezer-nums')?.value || "";
     
@@ -9802,6 +9797,18 @@ async function startExamAiAnalysis(base64Data) {
         const mimeType = mimeTypeMatch ? mimeTypeMatch[1] : "image/jpeg";
         const base64Clean = base64Data.split(',')[1];
         const referenceDBText = await fetchReferenceQuestions(currentSubject);
+
+        // ✅ 전체 과목 기준 성취기준 문자열 구성 (standardsInfo is not defined 해결)
+        let standardsInfo = "";
+        if (typeof subjectData !== "undefined" && subjectData) {
+            for (const key in subjectData) {
+                const subjObj = subjectData[key];
+                if (subjObj && Array.isArray(subjObj.standards) && subjObj.standards.length > 0) {
+                    standardsInfo += `\n--- ${subjObj.title || key} ---\n`;
+                    standardsInfo += subjObj.standards.map(s => `${s.code} ${s.desc}`).join('\n');
+                }
+            }
+        }
 
         const workerUrl = "https://script.google.com/macros/s/AKfycbwgx4RgF8FQxxL3jBgEQ5l369llADjhZ1NepulIdF4DdX18kBrB8oRQ4Ft0d5WdKtEF/exec";
         const userApiKey = localStorage.getItem('gemini_api_key');
@@ -9920,8 +9927,8 @@ async function startExamAiAnalysis(base64Data) {
             if (aIsShort && !bIsShort) return 1;  
             if (!aIsShort && bIsShort) return -1; 
             
-            const aNum = parseInt(a.num.replace(/[^0-9]/g, '')) || 0;
-            const bNum = parseInt(b.num.replace(/[^0-9]/g, '')) || 0;
+            const aNum = parseInt(String(a.num).replace(/[^0-9]/g, '')) || 0;
+            const bNum = parseInt(String(b.num).replace(/[^0-9]/g, '')) || 0;
             return aNum - bNum;
         });
 
@@ -9956,7 +9963,7 @@ async function startExamAiAnalysis(base64Data) {
         const imgEl = document.getElementById('exam-img-display');
         const pdfEl = document.getElementById('exam-pdf-display'); 
         
-        if (examImages.length > 0) {
+        if (typeof examImages !== 'undefined' && examImages.length > 0) {
             const fileData = examImages[0];
             if (fileData.includes("application/pdf")) {
                 if(imgEl) imgEl.style.display = 'none';
@@ -10318,7 +10325,7 @@ window.startEditAssessment = function(index) {
 
     if (document.getElementById('exam-check-choice')) document.getElementById('exam-check-choice').checked = true;
     if (document.getElementById('exam-check-short')) document.getElementById('exam-check-short').checked = true;
-    
+
     if (typeof toggleExamRangeInputs === 'function') toggleExamRangeInputs();
     // 💡 [추가된 부분 끝]
 
