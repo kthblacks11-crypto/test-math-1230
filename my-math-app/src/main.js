@@ -10186,24 +10186,18 @@ window.clearExamFile = async function() {
     const wrapper = document.getElementById('exam-inspector-wrapper');
     if (wrapper) wrapper.style.display = 'none';
 
-    // 💡 [추가된 부분] 추출 옵션(전체/범위/핀셋) 라디오 버튼 및 입력창 완전 초기화
+    // 💡 [수정] 추출 옵션(전체/범위/핀셋) 라디오 버튼 및 입력창 빈 상태로 초기화
     const extractAllRadio = document.querySelector('input[name="extractMode"][value="all"]');
-    if (extractAllRadio) extractAllRadio.checked = true; 
-    
-    const defaultValues = {
-        'exam-start-num': '1',
-        'exam-end-num': '10',
-        'exam-short-start': '1',
-        'exam-short-end': '5',
-        'exam-tweezer-nums': ''
-    };
-    Object.entries(defaultValues).forEach(([id, val]) => {
+    if (extractAllRadio) extractAllRadio.checked = true;
+
+    const rangeInputs = ['exam-start-num', 'exam-end-num', 'exam-short-start', 'exam-short-end', 'exam-tweezer-nums'];
+    rangeInputs.forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.value = val;
+        if (el) el.value = '';
     });
 
-    if (document.getElementById('exam-check-choice')) document.getElementById('exam-check-choice').checked = true;
-    if (document.getElementById('exam-check-short')) document.getElementById('exam-check-short').checked = true;
+    if (document.getElementById('exam-check-choice')) document.getElementById('exam-check-choice').checked = false;
+    if (document.getElementById('exam-check-short')) document.getElementById('exam-check-short').checked = false;
 
     if (typeof toggleExamRangeInputs === 'function') toggleExamRangeInputs();
     // 💡 [추가된 부분 끝]
@@ -10307,24 +10301,18 @@ window.startEditAssessment = function(index) {
     const fileInput = document.getElementById('exam-file');
     if (fileInput) fileInput.value = ''; 
     
-    // 💡 [추가된 부분] 다른 고사로 들어갈 때마다 추출 옵션을 항상 '전체 추출'로 초기화
+    // 💡 [수정] 다른 고사로 들어갈 때마다 추출 옵션을 '전체 추출' + 빈 입력칸/체크 해제로 초기화
     const extractAllRadio = document.querySelector('input[name="extractMode"][value="all"]');
     if (extractAllRadio) extractAllRadio.checked = true;
-    
-    const defaultValues = {
-        'exam-start-num': '1',
-        'exam-end-num': '10',
-        'exam-short-start': '1',
-        'exam-short-end': '5',
-        'exam-tweezer-nums': ''
-    };
-    Object.entries(defaultValues).forEach(([id, val]) => {
-        const el = document.getElementById(id);
-        if (el) el.value = val;
-    });
 
-    if (document.getElementById('exam-check-choice')) document.getElementById('exam-check-choice').checked = true;
-    if (document.getElementById('exam-check-short')) document.getElementById('exam-check-short').checked = true;
+    const rangeInputs = ['exam-start-num', 'exam-end-num', 'exam-short-start', 'exam-short-end', 'exam-tweezer-nums'];
+    rangeInputs.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });``
+
+    if (document.getElementById('exam-check-choice')) document.getElementById('exam-check-choice').checked = false;
+    if (document.getElementById('exam-check-short')) document.getElementById('exam-check-short').checked = false;
 
     if (typeof toggleExamRangeInputs === 'function') toggleExamRangeInputs();
     // 💡 [추가된 부분 끝]
