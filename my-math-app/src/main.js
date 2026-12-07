@@ -2369,15 +2369,17 @@ function backToStandardSelection() {
 // 💡 중복 실행 방지용 신호등 변수 (반드시 함수 바깥에 선언 유지)
 let checklistAborter = 0;
 
-// 💡 체크리스트 목록 렌더링 및 수업일지 '개수 배지' 표시 함수
-async function initChecklist() {
+// 🔒 [비밀수첩] 개인 체크리스트·수업일지 메모리 보관함 및 마지막 동기화 상태
+const __secretChecklistCache = {}; // { [uid]: { [subject]: { [code]: boolean } } }
+const __secretJournalCache = {};   // { [uid]: { [subject]: { [stdCode]: Array } } }
+const __lastSyncedChecklist = {};  // { [uid_subject]: { [code]: boolean } }
+
+async function initChecklist(forceRefresh = false) {
     // 함수가 호출될 때마다 번호표 발급
     const currentCall = ++checklistAborter; 
     
     const container = document.getElementById('checklist-container');
-    
-    // 데이터를 불러오는 동안 임시 문구를 띄워 화면 중첩 방지
-    container.innerHTML = '<p style="text-align:center; padding: 2rem; color:#64748b;">데이터 동기화 중입니다... ⏳</p>';
+    if (!container) return;
 
     if (!subjectData[currentSubject]) return;
 
@@ -2385,22 +2387,41 @@ async function initChecklist() {
     let journalData = {}; 
 
     if (auth.currentUser) {
-        try {
-            // 1. 체크박스 진행 상황 불러오기
-            const doc = await db.collection('user_checklists').doc(auth.currentUser.uid).get();
-            if (doc.exists) { saved = doc.data()[currentSubject] || {}; }
+        const uid = auth.currentUser.uid;
+        const hasCachedChk = !forceRefresh && __secretChecklistCache[uid] && Object.prototype.hasOwnProperty.call(__secretChecklistCache[uid], currentSubject);
+        const hasCachedJrn = !forceRefresh && __secretJournalCache[uid] && Object.prototype.hasOwnProperty.call(__secretJournalCache[uid], currentSubject);
 
-            // 2. 수업일지 데이터 불러오기
-            const journalDoc = await db.collection('user_journals').doc(auth.currentUser.uid).get();
-            if (journalDoc.exists) {
-                const allJournals = journalDoc.data();
-                journalData = allJournals[currentSubject] || {};
-            }
-        } catch (e) { console.warn("DB 로드 실패"); }
+        if (hasCachedChk && hasCachedJrn) {
+            saved = __secretChecklistCache[uid][currentSubject] || {};
+            journalData = __secretJournalCache[uid][currentSubject] || {};
+        } else {
+            // 데이터를 불러오는 동안 임시 문구를 띄워 화면 중첩 방지
+            container.innerHTML = '<p style="text-align:center; padding: 2rem; color:#64748b;">데이터 동기화 중입니다... ⏳</p>';
+            try {
+                if (!hasCachedChk) {
+                    const doc = await db.collection('user_checklists').doc(uid).get();
+                    const allChk = doc.exists ? (doc.data() || {}) : {};
+                    __secretChecklistCache[uid] = allChk;
+                    saved = allChk[currentSubject] || {};
+                } else {
+                    saved = __secretChecklistCache[uid][currentSubject] || {};
+                }
+
+                if (!hasCachedJrn) {
+                    const journalDoc = await db.collection('user_journals').doc(uid).get();
+                    const allJournals = journalDoc.exists ? (journalDoc.data() || {}) : {};
+                    __secretJournalCache[uid] = allJournals;
+                    journalData = allJournals[currentSubject] || {};
+                } else {
+                    journalData = __secretJournalCache[uid][currentSubject] || {};
+                }
+
+                __lastSyncedChecklist[`${uid}_${currentSubject}`] = { ...saved };
+            } catch (e) { console.warn("DB 로드 실패"); }
+        }
     } else {
         saved = JSON.parse(localStorage.getItem('check_' + currentSubject)) || {};
     }
-
     // ✨ [핵심 방어막] 내가 가장 마지막에 불린 '최신 호출'이 아니면 렌더링을 멈춤
     if (currentCall !== checklistAborter) return;
 
@@ -2492,11 +2513,22 @@ async function resetChecklist() {
 
     if (auth.currentUser) {
         try {
-            await db.collection('user_checklists').doc(auth.currentUser.uid).set({
+            const uid = auth.currentUser.uid;
+            await db.collection('user_checklists').doc(uid).set({
                 [currentSubject]: {},
                 email: auth.currentUser.email,
                 timestamp: firebase.firestore.FieldValue.serverTimestamp()
             }, { merge: true });
+
+            // 🔒 비밀수첩 캐시도 함께 초기화하여 옛날 체크 복구 방지
+            if (typeof __secretChecklistCache !== 'undefined') {
+                if (!__secretChecklistCache[uid]) __secretChecklistCache[uid] = {};
+                __secretChecklistCache[uid][currentSubject] = {};
+            }
+            if (typeof __lastSyncedChecklist !== 'undefined') {
+                __lastSyncedChecklist[`${uid}_${currentSubject}`] = {};
+            }
+
             alert("✅ 체크리스트가 깨끗하게 초기화되었습니다. 새로운 학기를 힘차게 시작하세요!");
         } catch(e) {
             alert("초기화 중 오류 발생: " + e.message);
@@ -2579,14 +2611,21 @@ async function loadJournalEntries(code) {
     }
 
     try {
-        const docRef = db.collection('user_journals').doc(auth.currentUser.uid);
-        const doc = await docRef.get();
-        
+        const uid = auth.currentUser.uid;
         let entries = [];
-        if (doc.exists) {
-            const data = doc.data();
-            if (data[currentSubject] && data[currentSubject][code]) {
-                entries = data[currentSubject][code];
+
+        if (typeof __secretJournalCache !== 'undefined' && __secretJournalCache[uid]?.[currentSubject]?.[code]) {
+            entries = [...__secretJournalCache[uid][currentSubject][code]];
+        } else {
+            const docRef = db.collection('user_journals').doc(uid);
+            const doc = await docRef.get();
+            const allData = doc.exists ? (doc.data() || {}) : {};
+
+            if (typeof __secretJournalCache !== 'undefined') {
+                __secretJournalCache[uid] = allData;
+            }
+            if (allData[currentSubject] && allData[currentSubject][code]) {
+                entries = [...allData[currentSubject][code]];
             }
         }
 
@@ -2678,12 +2717,29 @@ async function saveJournalEntry() {
         data[currentSubject][currentJournalStdCode].push(newEntry);
 
         await docRef.set(data, { merge: true });
+
+        // 🔒 비밀수첩 캐시 동기화
+        const uid = auth.currentUser.uid;
+        if (typeof __secretJournalCache !== 'undefined') {
+            if (!__secretJournalCache[uid]) __secretJournalCache[uid] = {};
+            __secretJournalCache[uid][currentSubject] = data[currentSubject] || {};
+        }
         
         document.getElementById('journal-title').value = '';
         document.getElementById('journal-content').value = '';
         await loadJournalEntries(currentJournalStdCode); // 다시 불러와서 즉시 화면에 띄우기
 
-        initChecklist(); // ✨ 추가: 뒷배경의 체크리스트 숫자 배지도 즉시 갱신!
+        // 뒷배경 체크리스트 배지 숫자만 조용히 갱신 (DB 재읽기 없음)
+        const countNow = data[currentSubject][currentJournalStdCode].length;
+        const rowCheckEl = document.getElementById(`c-${currentJournalStdCode}`);
+        const rowEl = rowCheckEl ? rowCheckEl.closest('.check-item') : null;
+        const badgeBtn = rowEl ? rowEl.querySelector('button[onclick^="openJournalModal"]') : null;
+        if (badgeBtn) {
+            const safeDesc = (document.getElementById('journal-std-desc')?.innerText || '').replace(/'/g, "\\'").replace(/"/g, '"');
+            const badgeHtml = countNow > 0 ? `<span style="background: #ef4444; color: white; padding: 2px 6px; border-radius: 12px; font-size: 0.7rem; margin-left: 5px; box-shadow: 0 1px 2px rgba(0,0,0,0.2);">${countNow}</span>` : "";
+            badgeBtn.innerHTML = `📖 수업일지 ${badgeHtml}`;
+            badgeBtn.setAttribute('onclick', `openJournalModal('${currentJournalStdCode}', '${safeDesc}')`);
+        }
 
     } catch (e) {
         alert("일지 저장 실패: " + e.message);
@@ -2706,9 +2762,24 @@ async function deleteJournalEntry(entryId) {
         if (data[currentSubject] && data[currentSubject][currentJournalStdCode]) {
             data[currentSubject][currentJournalStdCode] = data[currentSubject][currentJournalStdCode].filter(e => e.id !== entryId);
             await docRef.set(data, { merge: true });
+
+            // 🔒 비밀수첩 캐시 동기화
+            const uid = auth.currentUser.uid;
+            if (typeof __secretJournalCache !== 'undefined') {
+                if (!__secretJournalCache[uid]) __secretJournalCache[uid] = {};
+                __secretJournalCache[uid][currentSubject] = data[currentSubject] || {};
+            }
+
             await loadJournalEntries(currentJournalStdCode); // 삭제 후 화면 즉시 갱신
 
-            initChecklist(); // ✨ 추가: 뒷배경의 체크리스트 숫자 배지도 즉시 갱신!
+            const remainCount = data[currentSubject][currentJournalStdCode].length;
+            const rowCheckEl = document.getElementById(`c-${currentJournalStdCode}`);
+            const rowEl = rowCheckEl ? rowCheckEl.closest('.check-item') : null;
+            const badgeBtn = rowEl ? rowEl.querySelector('button[onclick^="openJournalModal"]') : null;
+            if (badgeBtn) {
+                const badgeHtml = remainCount > 0 ? `<span style="background: #ef4444; color: white; padding: 2px 6px; border-radius: 12px; font-size: 0.7rem; margin-left: 5px; box-shadow: 0 1px 2px rgba(0,0,0,0.2);">${remainCount}</span>` : "";
+                badgeBtn.innerHTML = `📖 수업일지 ${badgeHtml}`;
+            }
         }
     } catch (e) {
         alert("삭제 실패: " + e.message);
@@ -2725,9 +2796,22 @@ async function saveChecklist() {
     });
 
     try {
-        await db.collection('user_checklists').doc(auth.currentUser.uid).set({
-            [currentSubject]: checks
-        }, { merge: true });
+        const uid = auth.currentUser.uid;
+        const syncKey = `${uid}_${currentSubject}`;
+        const prevSynced = __lastSyncedChecklist[syncKey] || {};
+        const hasDiff = Object.keys(checks).some(k => Boolean(checks[k]) !== Boolean(prevSynced[k]))
+            || Object.keys(prevSynced).some(k => Boolean(checks[k]) !== Boolean(prevSynced[k]));
+
+        if (hasDiff || !__secretChecklistCache[uid]?.[currentSubject]) {
+            await db.collection('user_checklists').doc(uid).set({
+                [currentSubject]: checks
+            }, { merge: true });
+        }
+
+        if (!__secretChecklistCache[uid]) __secretChecklistCache[uid] = {};
+        __secretChecklistCache[uid][currentSubject] = { ...checks };
+        __lastSyncedChecklist[syncKey] = { ...checks };
+
         alert("✅ 진행 상황이 클라우드에 안전하게 저장되었습니다.\n(다음에 접속해도 유지됩니다.)");
     } catch (e) {
         console.error("저장 실패:", e);
@@ -2756,10 +2840,23 @@ async function silentSaveChecklist() {
 
     checklistTimeout = setTimeout(async () => {
         try {
-            await db.collection('user_checklists').doc(auth.currentUser.uid).set({
-                [currentSubject]: pendingChecklistData
-            }, { merge: true });
-            
+            const uid = auth.currentUser.uid;
+            const snapToSave = { ...pendingChecklistData };
+            const syncKey = `${uid}_${currentSubject}`;
+            const prevSynced = __lastSyncedChecklist[syncKey] || {};
+            const hasDiff = Object.keys(snapToSave).some(k => Boolean(snapToSave[k]) !== Boolean(prevSynced[k]))
+                || Object.keys(prevSynced).some(k => Boolean(snapToSave[k]) !== Boolean(prevSynced[k]));
+
+            if (hasDiff) {
+                await db.collection('user_checklists').doc(uid).set({
+                    [currentSubject]: snapToSave
+                }, { merge: true });
+            }
+
+            if (!__secretChecklistCache[uid]) __secretChecklistCache[uid] = {};
+            __secretChecklistCache[uid][currentSubject] = { ...snapToSave };
+            __lastSyncedChecklist[syncKey] = { ...snapToSave };
+
             pendingChecklistData = null; // 안전하게 저장되었으므로 보류 데이터를 비웁니다.
             console.log("✅ 체크리스트 일괄 안전 저장 완료");
         } catch (e) {
@@ -3133,9 +3230,12 @@ async function loadStandardsFromDB() {
         // 🌟 [선생님 원본 코드 끝] 🌟
 
         // 💡 [최적화 완료] 새로 받은 데이터와 '현재 배포 버전'을 영구 수첩에 함께 저장합니다.
-        localStorage.setItem('saved_subject_data', JSON.stringify(subjectData));
-        localStorage.setItem('saved_app_version', CURRENT_VERSION);
-
+        try {
+            localStorage.setItem('saved_subject_data', JSON.stringify(subjectData));
+            localStorage.setItem('saved_app_version', CURRENT_VERSION);
+        } catch (storageErr) {
+            console.warn("영구 수첩(localStorage) 저장 용량 경고:", storageErr.message);
+        }
         isDbLoaded = true; 
         console.log(`✅ 시스템 데이터 세팅 및 영구 수첩 저장 완료 (적용 버전: ${CURRENT_VERSION})`);
         
@@ -3273,8 +3373,7 @@ async function saveQuestionToDB() {
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
         });
         
-        // ✨ [핵심] 내 비밀수첩에 0초 만에 직접 밀어 넣기 (Optimistic UI)
-        window.secretQuestions.push({
+const newSavedItem = {
             id: newDocRef.id,
             subject: subject,
             standard_code: [stdCode.replace(/[\[\]\s]/g, '')],
@@ -3283,8 +3382,27 @@ async function saveQuestionToDB() {
             level: qLevel,
             reason: qReason,
             source: "선생님 직접 등록"
-        });
-        localStorage.setItem('all_secret_questions', JSON.stringify(window.secretQuestions));
+        };
+
+        // ✨ [핵심] 현재 보고 있는 과목과 같을 때만 내 비밀수첩(window.secretQuestions)에 즉시 반영
+        if (!Array.isArray(window.secretQuestions)) {
+            window.secretQuestions = [];
+        }
+        if (currentSubject === subject) {
+            window.secretQuestions.push(newSavedItem);
+        }
+
+        if (typeof SecretNotebookDB !== 'undefined' && subject && subject !== 'uncategorized') {
+            const storageKey = `secret_questions_${subject}`;
+            const existingSubjList = (await SecretNotebookDB.get(storageKey)) || [];
+            const nextSubjList = Array.isArray(existingSubjList) ? [...existingSubjList, newSavedItem] : [newSavedItem];
+            await SecretNotebookDB.set(storageKey, nextSubjList);
+
+            if (currentSubject === subject && typeof currentSubjectQuestions !== 'undefined') {
+                currentSubjectQuestions = nextSubjList;
+                window.secretQuestions = currentSubjectQuestions;
+            }
+        }
 
         // ✨ 메타데이터 버전 최신화
         await markSubjectAsUpdated(subject);
@@ -3346,12 +3464,17 @@ async function loadBookmark(level) {
         currentBookmarkQuestions = []; 
 
         // 🚨 DB 무거운 다운로드를 삭제하고 비밀수첩에서 즉시 꺼냅니다.
-        let cachedBookmarkData = [];
+        const safeSecretQuestions = Array.isArray(window.secretQuestions) ? window.secretQuestions : [];
+        let filteredBookmarkList = [];
         if (subject === "uncategorized") {
-            cachedBookmarkData = window.secretQuestions; 
+            filteredBookmarkList = safeSecretQuestions.filter(q =>
+                q && (q.subject === "uncategorized" || q.standard_code === "unknown" || q.standard_code === "코드없음" || (Array.isArray(q.standard_code) && (q.standard_code.includes("unknown") || q.standard_code.includes("코드없음"))))
+            );
         } else {
-            cachedBookmarkData = window.secretQuestions.filter(q => q.subject === subject);
+            filteredBookmarkList = safeSecretQuestions.filter(q => q && q.subject === subject);
         }
+        cachedBookmarkData = filteredBookmarkList;
+        lastBookmarkSubject = subject;
 
         // 🌟 [선생님 로직 1] 선생님 수동 문항 담기 (선생님 원본 유지)
         if (subject !== "uncategorized") {
@@ -3376,7 +3499,7 @@ async function loadBookmark(level) {
         }
 
         // 🌟 [선생님 로직 2] 수첩 데이터 분류해서 담기 (선생님 원본 100% 유지)
-        cachedBookmarkData.forEach(d => {
+        filteredBookmarkList.forEach(d => {
             let extractedLevel = d.level || d.original_analysis?.match(/성취수준:\s*([A-E])/)?.[1];
             
             if (subject === "uncategorized") {
@@ -3426,10 +3549,12 @@ async function loadBookmark(level) {
         currentBookmarkQuestions.sort((a, b) => a.code.localeCompare(b.code));
         renderBookmarkList(level); 
 
-    } catch (err) {
-        console.error("수첩 로드 에러:", err);
-        listContainer.innerHTML = "<p style='color:red; text-align:center;'>문항 로딩에 실패했습니다.</p>";
-    }
+        } catch (err) {
+            console.error("수첩 로드 에러:", err);
+            if (listContainer) {
+                listContainer.innerHTML = "<p style='color:red; text-align:center;'>문항 로딩에 실패했습니다.</p>";
+            }
+        }
 }
 
 function renderBookmarkList(level) {
@@ -4799,7 +4924,18 @@ async function updateQuestionInDB() {
             if (targetIdx !== -1) {
                 targetSubject = window.secretQuestions[targetIdx].subject;
                 window.secretQuestions[targetIdx] = { ...window.secretQuestions[targetIdx], ...updatedData };
-                localStorage.setItem('all_secret_questions', JSON.stringify(window.secretQuestions));
+                try {
+            localStorage.setItem('all_secret_questions', JSON.stringify(window.secretQuestions));
+                } catch (storageErr) {
+                    console.warn("localStorage 용량 제한으로 all_secret_questions 저장 생략:", storageErr.message);
+                }
+                if (typeof SecretNotebookDB !== 'undefined' && subject && subject !== 'uncategorized') {
+                    const subjList = window.secretQuestions.filter(item => item && item.subject === subject);
+                    SecretNotebookDB.set(`secret_questions_${subject}`, subjList).catch(err => console.warn("IndexedDB 동기화 경고:", err));
+                    if (currentSubject === subject && typeof currentSubjectQuestions !== 'undefined') {
+                        currentSubjectQuestions = subjList;
+                    }
+                }
             }
 
             // ✨ 메타데이터 버전 최신화
@@ -4832,7 +4968,18 @@ async function deleteQuestionFromDB() {
             
             // 수첩에서 즉시 삭제
             window.secretQuestions = window.secretQuestions.filter(q => q.id !== qDocId);
+            try {
             localStorage.setItem('all_secret_questions', JSON.stringify(window.secretQuestions));
+                } catch (storageErr) {
+                    console.warn("localStorage 용량 제한으로 all_secret_questions 저장 생략:", storageErr.message);
+                }
+                if (typeof SecretNotebookDB !== 'undefined' && subject && subject !== 'uncategorized') {
+                    const subjList = window.secretQuestions.filter(item => item && item.subject === subject);
+                    SecretNotebookDB.set(`secret_questions_${subject}`, subjList).catch(err => console.warn("IndexedDB 동기화 경고:", err));
+                    if (currentSubject === subject && typeof currentSubjectQuestions !== 'undefined') {
+                        currentSubjectQuestions = subjList;
+                    }
+                }
 
             const newSyncTime = await markSubjectAsUpdated(targetSubject);
             if(newSyncTime > 0) localStorage.setItem(`sync_time_${targetSubject}`, newSyncTime.toString());
@@ -5346,7 +5493,7 @@ async function loadProjectDetails() {
             
             // ✨ 메인 폴더창 & 작업창의 '모든' 업무메모 뱃지 카운트 실시간 동기화
             const memos = data.memos || [];
-            const userEmail = auth.currentUser.email;
+            const userEmail = auth.currentUser ? auth.currentUser.email : '';
             // 내가 쓰지 않고, 읽은 사람 목록에 내가 없는 메시지 카운트
             const unreadCount = memos.filter(m => m.authorEmail !== userEmail && !(m.readBy || []).includes(userEmail)).length;
             
@@ -8556,37 +8703,38 @@ async function loadManualAssessmentWorkspace() {
             document.getElementById('btn-save-manual').style.background = "#ea580c";
         }
 
+        let targetName = asm ? asm.name : '';
+
         renderPartnerManualData(asm, projectData);
         updateManualTableStatus(asm, projectData);
+
+        // 실시간 감시(CCTV) 설정 (기존 감시 해제 후 최신 평가 기준으로 재연결)
+        if (manualWorkspaceUnsubscribe) {
+            manualWorkspaceUnsubscribe();
+        }
+
+        manualWorkspaceUnsubscribe = docRef.onSnapshot((snapDoc) => {
+            if (!snapDoc.exists) return;
+            const liveProjectData = snapDoc.data();
+            const list = liveProjectData.assessments || [];
+            let targetAsm = list[currentEditingAssessmentIndex];
+
+            if (!targetAsm || (targetName && targetAsm.name !== targetName)) {
+                const foundIdx = list.findIndex(item => item.name === targetName);
+                if (foundIdx !== -1) {
+                    currentEditingAssessmentIndex = foundIdx;
+                    targetAsm = list[foundIdx];
+                }
+            }
+            if (!targetAsm) return;
+            if (targetAsm.name) targetName = targetAsm.name;
+
+            renderPartnerManualData(targetAsm, liveProjectData);
+            updateManualTableStatus(targetAsm, liveProjectData);
+        });
     } catch (e) {
         console.error("수행평가 로드 실패:", e);
     }
-
-    // 실시간 감시(CCTV) 설정
-    if (manualWorkspaceUnsubscribe) {
-        manualWorkspaceUnsubscribe();
-    }
-
-    const targetName = asm.name;
-
-    manualWorkspaceUnsubscribe = docRef.onSnapshot((doc) => {
-        if (!doc.exists) return;
-        const projectData = doc.data();
-        const list = projectData.assessments || [];
-        let targetAsm = list[currentEditingAssessmentIndex];
-
-        if (!targetAsm || (targetName && targetAsm.name !== targetName)) {
-            const foundIdx = list.findIndex(item => item.name === targetName);
-            if (foundIdx !== -1) {
-                currentEditingAssessmentIndex = foundIdx;
-                targetAsm = list[foundIdx];
-            }
-        }
-        if (!targetAsm) return;
-
-        renderPartnerManualData(targetAsm, projectData);
-        updateManualTableStatus(targetAsm, projectData);
-    });
 }
 
 // 2. 상단 현황판 업데이트 및 [비교하기] 활성화
