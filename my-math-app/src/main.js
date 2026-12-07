@@ -1881,14 +1881,15 @@ function updateCountsFromSubjectCache() {
 // 🛠️ 새로 추가: 수첩에서 개수 세기 도우미
 function updateCountsFromSecretNotebook() {
     currentSubjectQCount = {};
+    const list = Array.isArray(window.secretQuestions) ? window.secretQuestions : [];
     if (currentSubject && currentSubject !== 'uncategorized') {
-        window.secretQuestions.forEach(q => {
-            if (q.subject === currentSubject) {
+        list.forEach(q => {
+            if (q && q.subject === currentSubject) {
                 const stdCodes = q.standard_code;
                 if (Array.isArray(stdCodes)) {
                     stdCodes.forEach(code => {
                         if (code && code !== "unknown" && code !== "코드없음") {
-                            const cleanCode = code.replace(/[\[\]\s]/g, '');
+                            const cleanCode = String(code).replace(/[\[\]\s]/g, '');
                             currentSubjectQCount[cleanCode] = (currentSubjectQCount[cleanCode] || 0) + 1;
                         }
                     });
@@ -1901,6 +1902,11 @@ function updateCountsFromSecretNotebook() {
             }
         });
     }
+}
+
+// 💡 [호환 연결] changeSubject / syncWithDatabaseSilently 호출명과 안전하게 연결
+function updateCountsFromSubjectCache() {
+    updateCountsFromSecretNotebook();
 }
 
 
@@ -8215,30 +8221,83 @@ async function saveBankAndApplyTable() {
 }
 
 
-// ✨ [신규 추가] 과거 유사 문항 판정 데이터(RAG) 50개 불러오기 함수
-async function fetchReferenceQuestions(subjectCode) {
-    try {
-        // 현재 과목의 과거 기출/변형 문항을 최대 50개까지 가져옵니다.
-        const snapshot = await db.collection('transformed_bank')
-                                 .where('subject', '==', subjectCode)
-                                 .limit(50)
-                                 .get();
-                                 
-        if (snapshot.empty) return ""; // 데이터가 없으면 빈 칸 반환
+// 💡 [읽기 최적화] 과거 유사 문항(RAG) 메모리 캐시 및 진행 중 요청 공유 맵
+const __refQuestionsCache = new Map();
+const __refQuestionsInFlight = new Map();
+const REF_CACHE_TTL_MS = 5 * 60 * 1000; // 5분 캐시 (필요 시 조정 가능)
 
-        let refText = "\n<과거 AI 판정 참고 데이터베이스 (일관성 유지용)>\n";
-        snapshot.forEach(doc => {
-            const data = doc.data();
-            refText += `[과거 문항] ${data.question}\n[과거 판정 수준] ${data.level}\n[과거 판정 이유] ${data.reason}\n---\n`;
-        });
-        refText += "</과거 AI 판정 참고 데이터베이스>\n";
-        
-        return refText;
-    } catch (e) {
-        console.warn("참고 데이터 불러오기 실패:", e);
-        return "";
+// ✨ [신규 추가] 과거 유사 문항 판정 데이터(RAG) 50개 불러오기 함수 (캐싱 적용)
+async function fetchReferenceQuestions(subjectCode) {
+    const cacheKey = String(subjectCode || "default");
+    const now = Date.now();
+
+    const cached = __refQuestionsCache.get(cacheKey);
+    if (cached && (now - cached.timestamp) < REF_CACHE_TTL_MS) {
+        return cached.text;
     }
+
+    if (__refQuestionsInFlight.has(cacheKey)) {
+        return await __refQuestionsInFlight.get(cacheKey);
+    }
+
+    const fetchPromise = (async () => {
+        try {
+            const snapshot = await db.collection('transformed_bank')
+                                     .where('subject', '==', subjectCode)
+                                     .limit(50)
+                                     .get();
+
+            if (snapshot.empty) {
+                __refQuestionsCache.set(cacheKey, { text: "", timestamp: Date.now() });
+                return "";
+            }
+
+            let refText = "\n<과거 AI 판정 참고 데이터베이스 (일관성 유지용)>\n";
+            snapshot.forEach(doc => {
+                const data = doc.data();
+                refText += `[과거 문항] ${data.question}\n[과거 판정 수준] ${data.level}\n[과거 판정 이유] ${data.reason}\n---\n`;
+            });
+            refText += "</과거 AI 판정 참고 데이터베이스>\n";
+
+            __refQuestionsCache.set(cacheKey, { text: refText, timestamp: Date.now() });
+            return refText;
+        } catch (e) {
+            console.warn("참고 데이터 불러오기 실패:", e);
+            return "";
+        } finally {
+            __refQuestionsInFlight.delete(cacheKey);
+        }
+    })();
+
+    __refQuestionsInFlight.set(cacheKey, fetchPromise);
+    return await fetchPromise;
 }
+
+// 💡 [읽기 최적화] standards_2022 컬렉션 과목별 캐시
+const __standards2022Cache = new Map();
+
+async function getCachedStandards2022BySubject(subjectCode) {
+    const key = String(subjectCode || "all");
+    if (__standards2022Cache.has(key)) {
+        return __standards2022Cache.get(key);
+    }
+
+    let query = db.collection('standards_2022');
+    if (subjectCode && subjectCode !== "all") {
+        query = query.where('subject', '==', subjectCode);
+    }
+
+    const snapshot = await query.get();
+    const docs = [];
+    snapshot.forEach(doc => {
+        docs.push({ id: doc.id, ...doc.data() });
+    });
+
+    __standards2022Cache.set(key, docs);
+    return docs;
+}
+
+window.getCachedStandards2022BySubject = getCachedStandards2022BySubject;
 
 // ✨ [신규 추가] 문항 매칭 이의 제기 창 열기
 function openSpecificFeedbackPanel() {
